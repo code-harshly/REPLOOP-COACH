@@ -1,6 +1,7 @@
 import { AppState } from 'react-native';
 import {
   User,
+  FitnessLevel,
   WorkoutTemplate,
   WorkoutSession,
   LoggedSet,
@@ -52,6 +53,8 @@ function storageKeyFor(userId: string | null | undefined): string {
   return userId ? `${STORAGE_KEY}:${userId}` : STORAGE_KEY;
 }
 
+const STARTER_TEMPLATES_CREATED_AT = new Date().toISOString();
+
 // Seed default templates if database is fresh
 const DEFAULT_TEMPLATES: WorkoutTemplate[] = [
   {
@@ -67,8 +70,8 @@ const DEFAULT_TEMPLATES: WorkoutTemplate[] = [
       { id: 'te_4', templateId: 'tmpl_push_a', exerciseId: 'ex_db_lateral_raise', plannedSets: 4, sortOrder: 3 },
       { id: 'te_5', templateId: 'tmpl_push_a', exerciseId: 'ex_tricep_rope_pushdown', plannedSets: 3, sortOrder: 4 },
     ],
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
+    createdAt: STARTER_TEMPLATES_CREATED_AT,
+    updatedAt: STARTER_TEMPLATES_CREATED_AT,
   },
   {
     id: 'tmpl_pull_a',
@@ -83,8 +86,8 @@ const DEFAULT_TEMPLATES: WorkoutTemplate[] = [
       { id: 'te_9', templateId: 'tmpl_pull_a', exerciseId: 'ex_face_pull', plannedSets: 4, sortOrder: 3 },
       { id: 'te_10', templateId: 'tmpl_pull_a', exerciseId: 'ex_bb_bicep_curl', plannedSets: 3, sortOrder: 4 },
     ],
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
+    createdAt: STARTER_TEMPLATES_CREATED_AT,
+    updatedAt: STARTER_TEMPLATES_CREATED_AT,
   },
   {
     id: 'tmpl_legs_a',
@@ -99,8 +102,8 @@ const DEFAULT_TEMPLATES: WorkoutTemplate[] = [
       { id: 'te_14', templateId: 'tmpl_legs_a', exerciseId: 'ex_lying_leg_curl', plannedSets: 3, sortOrder: 3 },
       { id: 'te_15', templateId: 'tmpl_legs_a', exerciseId: 'ex_standing_calf_raise', plannedSets: 4, sortOrder: 4 },
     ],
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
+    createdAt: STARTER_TEMPLATES_CREATED_AT,
+    updatedAt: STARTER_TEMPLATES_CREATED_AT,
   },
 ];
 
@@ -108,6 +111,29 @@ const DEFAULT_TEMPLATES: WorkoutTemplate[] = [
  * No demo seed data: fresh users start with zero sessions and sets.
  * Workout templates above are starter structure only (no performed workouts).
  */
+const BEGINNER_TEMPLATES: WorkoutTemplate[] = [
+  {
+    id: 'tmpl_fullbody_beginner_a',
+    userId: 'default_user',
+    name: 'Full Body (Beginner)',
+    notes: 'Simple full-body 2-3x per week. Focus on form, rest 60-90s.',
+    sortOrder: 0,
+    exercises: [
+      { id: 'te_fb_1', templateId: 'tmpl_fullbody_beginner_a', exerciseId: 'ex_goblet_squat', plannedSets: 3, plannedReps: 12, sortOrder: 0 },
+      { id: 'te_fb_2', templateId: 'tmpl_fullbody_beginner_a', exerciseId: 'ex_db_bench', plannedSets: 3, plannedReps: 10, sortOrder: 1 },
+      { id: 'te_fb_3', templateId: 'tmpl_fullbody_beginner_a', exerciseId: 'ex_seated_cable_row', plannedSets: 3, plannedReps: 10, sortOrder: 2 },
+      { id: 'te_fb_4', templateId: 'tmpl_fullbody_beginner_a', exerciseId: 'ex_db_rdl', plannedSets: 2, plannedReps: 10, sortOrder: 3 },
+      { id: 'te_fb_5', templateId: 'tmpl_fullbody_beginner_a', exerciseId: 'ex_lat_pulldown', plannedSets: 2, plannedReps: 10, sortOrder: 4 },
+      { id: 'te_fb_6', templateId: 'tmpl_fullbody_beginner_a', exerciseId: 'ex_plank', plannedSets: 2, sortOrder: 5 },
+    ],
+    createdAt: STARTER_TEMPLATES_CREATED_AT,
+    updatedAt: STARTER_TEMPLATES_CREATED_AT,
+  },
+];
+
+const STANDARD_STARTER_IDS = new Set(['tmpl_push_a', 'tmpl_pull_a', 'tmpl_legs_a']);
+const BEGINNER_STARTER_IDS = new Set(['tmpl_fullbody_beginner_a']);
+
 const DEFAULT_SESSIONS: WorkoutSession[] = [];
 const DEFAULT_SETS: LoggedSet[] = [];
 
@@ -144,6 +170,15 @@ function stripLegacyDemoData(sessions: WorkoutSession[], sets: LoggedSet[]): { s
  */
 function cloneDefaultTemplates(): WorkoutTemplate[] {
   return DEFAULT_TEMPLATES.map((t) => ({ ...t, exercises: t.exercises.map((e) => ({ ...e })) }));
+}
+
+function getStarterTemplatesFor(fitnessLevel: FitnessLevel, userId: string): WorkoutTemplate[] {
+  const source = fitnessLevel === 'beginner' ? BEGINNER_TEMPLATES : DEFAULT_TEMPLATES;
+  return source.map((template) => ({
+    ...template,
+    userId,
+    exercises: template.exercises.map((exercise) => ({ ...exercise })),
+  }));
 }
 
 /** Starter templates ship with a placeholder owner; stamp the real user onto it. */
@@ -490,6 +525,30 @@ class LocalDatabase {
   public saveDietProfile(profile: DietProfile) {
     this.state.dietProfile = profile;
     this.enqueueMutation('dietProfile', profile.id, 'upsert', profile);
+    this.persist();
+  }
+
+  public seedTemplatesForLevel(userId: string, fitnessLevel: FitnessLevel): void {
+    const current = this.state.templates.filter((template) => !template.deletedAt);
+    const assigned = current.filter((template) => template.assignedBy);
+    const starters = current.filter((template) => !template.assignedBy);
+    const isStarter = (template: WorkoutTemplate) =>
+      STANDARD_STARTER_IDS.has(template.id) || BEGINNER_STARTER_IDS.has(template.id);
+    const onlyUntouchedStarters =
+      starters.length > 0 &&
+      starters.every((template) =>
+        isStarter(template) && template.createdAt === template.updatedAt
+      );
+    const alreadyCorrect =
+      fitnessLevel === 'beginner'
+        ? starters.length === 1 && starters[0].id === 'tmpl_fullbody_beginner_a'
+        : starters.length === 3 && starters.every((template) => STANDARD_STARTER_IDS.has(template.id));
+
+    if (alreadyCorrect || (starters.length > 0 && !onlyUntouchedStarters)) return;
+
+    const next = getStarterTemplatesFor(fitnessLevel, userId);
+    this.state.templates = [...next, ...assigned];
+    for (const template of next) this.enqueueMutation('template', template.id, 'upsert', template);
     this.persist();
   }
 
