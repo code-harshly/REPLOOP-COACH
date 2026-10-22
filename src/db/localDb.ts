@@ -1,0 +1,895 @@
+import { AppState } from 'react-native';
+import {
+  User,
+  WorkoutTemplate,
+  WorkoutSession,
+  LoggedSet,
+  DietProfile,
+  CustomFood,
+  Recipe,
+  FoodLog,
+  WaterLog,
+  ConsentRecord,
+  SyncMutation,
+} from '../types';
+import { safeStorage } from '../storage/storageAdapter';
+
+export function generateId(): string {
+  // UUID v4 / timestamp hybrid client-side ID
+  return 'c_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 9);
+}
+
+interface LocalDatabaseState {
+  user: User | null;
+  consents: ConsentRecord[];
+  templates: WorkoutTemplate[];
+  sessions: WorkoutSession[];
+  sets: LoggedSet[];
+  dietProfile: DietProfile | null;
+  customFoods: CustomFood[];
+  recipes: Recipe[];
+  foodLogs: FoodLog[];
+  waterLogs: WaterLog[];
+  outbox: SyncMutation[];
+  lastSyncAt: string | null;
+  serverCursor: number;
+}
+
+const STORAGE_KEY = 'reploop_local_db_v1';
+const ACTIVE_USER_KEY = 'reploop_active_user_v1';
+
+/**
+ * Pre-namespacing storage key. Retired: the live store is always keyed by
+ * user id. It is read exactly once (to adopt data written by old builds) and
+ * then deleted, so a wiped device can never resurrect another athlete's data.
+ */
+const LEGACY_STORAGE_KEY = STORAGE_KEY;
+
+/** Coalesce the burst of writes a single user action produces into one save. */
+const PERSIST_DEBOUNCE_MS = 300;
+
+function storageKeyFor(userId: string | null | undefined): string {
+  return userId ? `${STORAGE_KEY}:${userId}` : STORAGE_KEY;
+}
+
+// Seed default templates if database is fresh
+const DEFAULT_TEMPLATES: WorkoutTemplate[] = [
+  {
+    id: 'tmpl_push_a',
+    userId: 'default_user',
+    name: 'Push (Chest / Shoulders / Triceps)',
+    notes: 'Heavy compound push focus',
+    sortOrder: 0,
+    exercises: [
+      { id: 'te_1', templateId: 'tmpl_push_a', exerciseId: 'ex_bb_bench', plannedSets: 4, sortOrder: 0 },
+      { id: 'te_2', templateId: 'tmpl_push_a', exerciseId: 'ex_incline_db_bench', plannedSets: 3, sortOrder: 1 },
+      { id: 'te_3', templateId: 'tmpl_push_a', exerciseId: 'ex_overhead_press', plannedSets: 3, sortOrder: 2 },
+      { id: 'te_4', templateId: 'tmpl_push_a', exerciseId: 'ex_db_lateral_raise', plannedSets: 4, sortOrder: 3 },
+      { id: 'te_5', templateId: 'tmpl_push_a', exerciseId: 'ex_tricep_rope_pushdown', plannedSets: 3, sortOrder: 4 },
+    ],
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  },
+  {
+    id: 'tmpl_pull_a',
+    userId: 'default_user',
+    name: 'Pull (Back / Rear Delts / Biceps)',
+    notes: 'Deadlift & vertical pull focus',
+    sortOrder: 1,
+    exercises: [
+      { id: 'te_6', templateId: 'tmpl_pull_a', exerciseId: 'ex_bb_deadlift', plannedSets: 3, sortOrder: 0 },
+      { id: 'te_7', templateId: 'tmpl_pull_a', exerciseId: 'ex_pull_up', plannedSets: 3, sortOrder: 1 },
+      { id: 'te_8', templateId: 'tmpl_pull_a', exerciseId: 'ex_bb_bent_row', plannedSets: 3, sortOrder: 2 },
+      { id: 'te_9', templateId: 'tmpl_pull_a', exerciseId: 'ex_face_pull', plannedSets: 4, sortOrder: 3 },
+      { id: 'te_10', templateId: 'tmpl_pull_a', exerciseId: 'ex_bb_bicep_curl', plannedSets: 3, sortOrder: 4 },
+    ],
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  },
+  {
+    id: 'tmpl_legs_a',
+    userId: 'default_user',
+    name: 'Legs (Quads / Hamstrings / Calves)',
+    notes: 'Squat & RDL hypertrophy focus',
+    sortOrder: 2,
+    exercises: [
+      { id: 'te_11', templateId: 'tmpl_legs_a', exerciseId: 'ex_bb_squat', plannedSets: 4, sortOrder: 0 },
+      { id: 'te_12', templateId: 'tmpl_legs_a', exerciseId: 'ex_rdl', plannedSets: 3, sortOrder: 1 },
+      { id: 'te_13', templateId: 'tmpl_legs_a', exerciseId: 'ex_leg_press', plannedSets: 3, sortOrder: 2 },
+      { id: 'te_14', templateId: 'tmpl_legs_a', exerciseId: 'ex_lying_leg_curl', plannedSets: 3, sortOrder: 3 },
+      { id: 'te_15', templateId: 'tmpl_legs_a', exerciseId: 'ex_standing_calf_raise', plannedSets: 4, sortOrder: 4 },
+    ],
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  },
+];
+
+/**
+ * No demo seed data: fresh users start with zero sessions and sets.
+ * Workout templates above are starter structure only (no performed workouts).
+ */
+const DEFAULT_SESSIONS: WorkoutSession[] = [];
+const DEFAULT_SETS: LoggedSet[] = [];
+
+/**
+ * Fresh arrays for every store.
+ *
+ * The seeds above are module-level constants. Handing the same array to a store
+ * meant the first write mutated the constant in place — so after a wipe (or on
+ * a second account) the "empty" store still contained the previous athlete's
+ * rows, and one athlete's edits showed up in another's account.
+ */
+function cloneSeeds(): { sessions: WorkoutSession[]; sets: LoggedSet[] } {
+  return { sessions: [...DEFAULT_SESSIONS], sets: [...DEFAULT_SETS] };
+}
+
+// Legacy demo IDs from earlier builds — stripped on load so existing
+// devices also start clean.
+const LEGACY_DEMO_SESSION_IDS = new Set(['session_hist_01', 'session_active_01']);
+
+function stripLegacyDemoData(sessions: WorkoutSession[], sets: LoggedSet[]): { sessions: WorkoutSession[]; sets: LoggedSet[] } {
+  const cleanSessions = (sessions || []).filter((s) => !LEGACY_DEMO_SESSION_IDS.has(s.id) && !s.id.startsWith('seed_'));
+  const validIds = new Set(cleanSessions.map((s) => s.id));
+  const cleanSets = (sets || []).filter(
+    (st) => !st.id.startsWith('set_p_') && !st.id.startsWith('set_a_') && (validIds.has(st.sessionId) || st.sessionId.startsWith('c_'))
+  );
+  return { sessions: cleanSessions, sets: cleanSets };
+}
+
+/**
+ * Starter templates are a module-level constant, so every store that adopts
+ * them must get its own copy. Handing the shared array to a store meant an
+ * edit (rename, add exercise) mutated the constant in place — leaking the
+ * previous athlete's edits into the next account on the same device.
+ */
+function cloneDefaultTemplates(): WorkoutTemplate[] {
+  return DEFAULT_TEMPLATES.map((t) => ({ ...t, exercises: t.exercises.map((e) => ({ ...e })) }));
+}
+
+/** Starter templates ship with a placeholder owner; stamp the real user onto it. */
+function stampTemplateOwner(templates: WorkoutTemplate[], userId: string | null | undefined): WorkoutTemplate[] {
+  if (!userId) return templates;
+  return templates.map((t) => (t.userId === userId ? t : { ...t, userId }));
+}
+
+class LocalDatabase {
+  private state: LocalDatabaseState;
+  private listeners: Set<() => void> = new Set();
+  private initPromise: Promise<void> | null = null;
+  private persistTimer: ReturnType<typeof setTimeout> | null = null;
+  private bgSub: { remove: () => void } | null = null;
+
+  constructor() {
+    this.state = this.getEmptyState();
+  }
+
+  private getEmptyState(): LocalDatabaseState {
+    return {
+      user: null,
+      consents: [],
+      templates: cloneDefaultTemplates(),
+      ...cloneSeeds(),
+      dietProfile: null,
+      customFoods: [],
+      recipes: [],
+      foodLogs: [],
+      waterLogs: [],
+      outbox: [],
+      lastSyncAt: null,
+      serverCursor: 0,
+    };
+  }
+
+  /** Rebuild a full state object from a parsed blob, filling in any missing key. */
+  private hydrate(parsed: any): LocalDatabaseState {
+    const { sessions, sets } = stripLegacyDemoData(parsed?.sessions || [], parsed?.sets || []);
+    const userId = parsed?.user?.id ?? null;
+    const templates =
+      Array.isArray(parsed?.templates) && parsed.templates.length > 0 ? parsed.templates : cloneDefaultTemplates();
+    return {
+      ...this.getEmptyState(),
+      user: parsed?.user || null,
+      consents: parsed?.consents || [],
+      templates: stampTemplateOwner(templates, userId),
+      sessions,
+      sets,
+      dietProfile: parsed?.dietProfile || null,
+      customFoods: parsed?.customFoods || [],
+      recipes: parsed?.recipes || [],
+      foodLogs: parsed?.foodLogs || [],
+      waterLogs: parsed?.waterLogs || [],
+      outbox: parsed?.outbox || [],
+      lastSyncAt: parsed?.lastSyncAt || null,
+      serverCursor: parsed?.serverCursor || 0,
+    };
+  }
+
+  public init(): Promise<void> {
+    // app/_layout.tsx and app/index.tsx both call init() during boot. Memoize
+    // so a concurrent second call cannot read the store mid-write.
+    if (!this.initPromise) this.initPromise = this.doInit();
+    return this.initPromise;
+  }
+
+  private async doInit(): Promise<void> {
+    try {
+      const activeUserId = await safeStorage.getItem(ACTIVE_USER_KEY);
+      let raw = activeUserId ? await safeStorage.getItem(storageKeyFor(activeUserId)) : null;
+
+      if (!raw) {
+        // One-time adoption of the pre-namespacing global blob. This is the
+        // only time it is ever read; it is deleted immediately afterwards so
+        // it can never resurface another athlete's data on a wiped device.
+        const legacy = await safeStorage.getItem(LEGACY_STORAGE_KEY);
+        if (legacy) {
+          try {
+            const parsed = JSON.parse(legacy);
+            const ownerId = parsed?.user?.id;
+            if (ownerId) raw = (await safeStorage.getItem(storageKeyFor(ownerId))) ?? legacy;
+          } catch {
+            // Corrupt legacy blob — nothing worth adopting.
+          }
+        }
+        await safeStorage.removeItem(LEGACY_STORAGE_KEY);
+      }
+
+      if (raw) this.replaceState(this.hydrate(JSON.parse(raw)));
+    } catch (e) {
+      console.error('Error loading local DB', e);
+    }
+    this.registerBackgroundFlush();
+    this.notify();
+  }
+
+  /** Never lose the last few hundred ms of edits to a backgrounded app. */
+  private registerBackgroundFlush() {
+    if (this.bgSub) return;
+    try {
+      this.bgSub = AppState.addEventListener('change', (status) => {
+        if (status !== 'active') void this.flush();
+      });
+    } catch {
+      // AppState unavailable (tests / non-RN host)
+    }
+  }
+
+  /**
+   * Notify listeners immediately (the UI must never wait on disk) but debounce
+   * the write. Every user action used to serialize the entire store — sessions,
+   * sets, food logs and the outbox — to JSON twice, which is O(n) per tap.
+   */
+  private persist() {
+    this.invalidateDerived();
+    if (!this.persistTimer) {
+      this.persistTimer = setTimeout(() => {
+        this.persistTimer = null;
+        void this.writeToDisk();
+      }, PERSIST_DEBOUNCE_MS);
+    }
+    this.notify();
+  }
+
+  /** Write any debounced save out now. No-op when nothing is pending. */
+  public flush(): Promise<void> {
+    if (this.persistTimer) {
+      clearTimeout(this.persistTimer);
+      this.persistTimer = null;
+    }
+    return this.writeToDisk();
+  }
+
+  /**
+   * Writes are serialized through this chain. Two problems otherwise: a save
+   * already in flight can land *after* a wipe and resurrect erased data, and
+   * two overlapping saves can interleave so the older snapshot wins.
+   */
+  private writeChain: Promise<void> = Promise.resolve();
+
+  /**
+   * Reference-stable derived reads.
+   *
+   * Every getter below used to `.filter(...)` and hand back a brand-new array
+   * on every call. Screens copy those into `useState`, so `Object.is` never
+   * matched and React re-rendered the whole tab on every local write — logging a
+   * single set re-rendered 170+ nodes for data that had not changed. Caching the
+   * result until the next write lets React bail out instead.
+   *
+   * Outputs are identical; only the array identity is reused.
+   *
+   * Contract: treat every getter result as READ-ONLY. The same array is handed
+   * to each caller until the next write, so an in-place `sort()`/`push()` would
+   * be visible to everyone and would survive until the cache is invalidated.
+   * Use `slice()` / `[...arr]` / `toSorted()` on a copy first.
+   * `src/db/localDb.readonly.test.ts` scans for violations.
+   */
+  private derivedCache = new Map<string, unknown>();
+
+  private memo<T>(key: string, compute: () => T): T {
+    if (this.derivedCache.has(key)) return this.derivedCache.get(key) as T;
+    const value = compute();
+    this.derivedCache.set(key, value);
+    return value;
+  }
+
+  /** Called from persist(), which every write path funnels through. */
+  private invalidateDerived() {
+    this.derivedCache.clear();
+  }
+
+  /**
+   * Single entry point for replacing the whole state document.
+   *
+   * Any wholesale swap (boot, user switch, wipe) must drop the derived cache,
+   * otherwise the getters keep serving the previous document's rows — which on
+   * wipe or logout means handing one athlete's history to the next.
+   */
+  private replaceState(next: LocalDatabaseState) {
+    this.state = next;
+    this.invalidateDerived();
+  }
+
+  private writeToDisk(): Promise<void> {
+    const userId = this.state.user?.id;
+    if (!userId) return this.writeChain;
+    const snapshot = JSON.stringify(this.state);
+    this.writeChain = this.writeChain
+      .then(() =>
+        Promise.all([
+          safeStorage.setItem(storageKeyFor(userId), snapshot),
+          safeStorage.setItem(ACTIVE_USER_KEY, userId),
+        ])
+      )
+      .then(() => undefined)
+      .catch((e) => {
+        console.error('Error persisting local DB', e);
+      });
+    return this.writeChain;
+  }
+
+  /** Switch to another user's namespaced store (fresh state if none saved). */
+  public async switchUser(userId: string) {
+    try {
+      const raw = await safeStorage.getItem(storageKeyFor(userId));
+      if (raw) {
+        this.replaceState(this.hydrate(JSON.parse(raw)));
+      } else {
+        // No saved store for this account — hand it the starter templates,
+        // already owned by them.
+        this.replaceState({ ...this.getEmptyState(), templates: stampTemplateOwner(cloneDefaultTemplates(), userId) });
+      }
+    } catch (e) {
+      console.error('Error switching user DB', e);
+      this.replaceState(this.getEmptyState());
+    }
+    try {
+      await safeStorage.setItem(ACTIVE_USER_KEY, userId);
+    } catch {
+      // ignore
+    }
+    this.notify();
+  }
+
+  public subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private notify() {
+    this.listeners.forEach((fn) => fn());
+  }
+
+  // --- GETTERS ---
+  public getUser(): User | null {
+    return this.state.user;
+  }
+
+  public getDietProfile(): DietProfile | null {
+    return this.state.dietProfile;
+  }
+
+  public getTemplates(): WorkoutTemplate[] {
+    return this.memo('templates', () => this.state.templates.filter((t) => !t.deletedAt));
+  }
+
+  public getSessions(): WorkoutSession[] {
+    return this.memo('sessions', () => this.state.sessions.filter((s) => !s.deletedAt));
+  }
+
+  public getActiveSession(): WorkoutSession | null {
+    return this.memo('activeSession', () => {
+      return this.state.sessions.find((s) => s.status === 'in_progress' && !s.deletedAt) || null;
+    });
+  }
+
+  public getSets(sessionId?: string): LoggedSet[] {
+    if (sessionId) {
+      return this.memo(`sets:${sessionId}`, () =>
+        this.state.sets.filter((s) => !s.deletedAt && s.sessionId === sessionId)
+      );
+    }
+    return this.memo('sets', () => this.state.sets.filter((s) => !s.deletedAt));
+  }
+
+  public getCustomFoods(): CustomFood[] {
+    return this.memo('customFoods', () => this.state.customFoods.filter((f) => !f.deletedAt));
+  }
+
+  public getRecipes(): Recipe[] {
+    return this.memo('recipes', () => this.state.recipes.filter((r) => !r.deletedAt));
+  }
+
+  public getFoodLogs(date?: string): FoodLog[] {
+    if (date) {
+      return this.memo(`foodLogs:${date}`, () =>
+        this.state.foodLogs.filter((f) => !f.deletedAt && f.date === date)
+      );
+    }
+    return this.memo('foodLogs', () => this.state.foodLogs.filter((f) => !f.deletedAt));
+  }
+
+  public getWaterLogs(date?: string): WaterLog[] {
+    if (date) {
+      return this.memo(`waterLogs:${date}`, () =>
+        this.state.waterLogs.filter((w) => !w.deletedAt && w.date === date)
+      );
+    }
+    return this.memo('waterLogs', () => this.state.waterLogs.filter((w) => !w.deletedAt));
+  }
+
+  public getWaterTotal(date: string): number {
+    return this.memo(`waterTotal:${date}`, () =>
+      this.getWaterLogs(date).reduce((sum, item) => sum + item.amountMl, 0)
+    );
+  }
+
+  /** Consent accepted by this account, oldest first. Compliance evidence. */
+  public getConsents(): ConsentRecord[] {
+    return this.memo('consents', () =>
+      [...this.state.consents].sort((a, b) => a.acceptedAt.localeCompare(b.acceptedAt))
+    );
+  }
+
+  public getOutbox(): SyncMutation[] {
+    return this.state.outbox;
+  }
+
+  public getLastSyncAt(): string | null {
+    return this.state.lastSyncAt;
+  }
+
+  public getServerCursor(): number {
+    return this.state.serverCursor;
+  }
+
+  // --- WRITES (Write Local First, Enqueue Mutation in Outbox) ---
+
+  public setUser(user: User | null) {
+    this.state.user = user;
+    if (user) {
+      this.enqueueMutation('user', user.id, 'upsert', user);
+    }
+    this.persist();
+    this.notify();
+  }
+
+  /**
+   * Consent is compliance evidence, so it has to outlive the device — losing or
+   * reinstalling the app must not erase the record of what was agreed to.
+   */
+  public addConsent(consent: ConsentRecord) {
+    const idx = this.state.consents.findIndex((c) => c.id === consent.id);
+    if (idx >= 0) {
+      this.state.consents[idx] = consent;
+    } else {
+      this.state.consents.push(consent);
+    }
+    this.enqueueMutation('consent', consent.id, 'upsert', consent);
+    this.persist();
+  }
+
+  public saveDietProfile(profile: DietProfile) {
+    this.state.dietProfile = profile;
+    this.enqueueMutation('dietProfile', profile.id, 'upsert', profile);
+    this.persist();
+  }
+
+  public upsertTemplate(template: WorkoutTemplate) {
+    const idx = this.state.templates.findIndex((t) => t.id === template.id);
+    if (idx >= 0) {
+      this.state.templates[idx] = template;
+    } else {
+      this.state.templates.push(template);
+    }
+    this.enqueueMutation('template', template.id, 'upsert', template);
+    this.persist();
+  }
+
+  public deleteTemplate(templateId: string) {
+    const idx = this.state.templates.findIndex((t) => t.id === templateId);
+    if (idx >= 0) {
+      const now = new Date().toISOString();
+      this.state.templates[idx].deletedAt = now;
+      this.state.templates[idx].updatedAt = now;
+      this.enqueueMutation('template', templateId, 'delete', { id: templateId, deletedAt: now });
+      this.persist();
+    }
+  }
+
+  public upsertSession(session: WorkoutSession) {
+    const idx = this.state.sessions.findIndex((s) => s.id === session.id);
+    if (idx >= 0) {
+      this.state.sessions[idx] = session;
+    } else {
+      this.state.sessions.unshift(session);
+    }
+    this.enqueueMutation('session', session.id, 'upsert', session);
+    this.persist();
+  }
+
+  public deleteSession(sessionId: string) {
+    const now = new Date().toISOString();
+    const sIdx = this.state.sessions.findIndex((s) => s.id === sessionId);
+    if (sIdx >= 0) {
+      this.state.sessions[sIdx].deletedAt = now;
+      this.state.sessions[sIdx].updatedAt = now;
+      this.enqueueMutation('session', sessionId, 'delete', { id: sessionId, deletedAt: now });
+    }
+    // Also soft delete associated sets
+    this.state.sets.forEach((st) => {
+      if (st.sessionId === sessionId) {
+        st.deletedAt = now;
+        st.updatedAt = now;
+        this.enqueueMutation('set', st.id, 'delete', { id: st.id, deletedAt: now });
+      }
+    });
+    this.persist();
+  }
+
+  public upsertSet(set: LoggedSet) {
+    const idx = this.state.sets.findIndex((s) => s.id === set.id);
+    if (idx >= 0) {
+      this.state.sets[idx] = set;
+    } else {
+      this.state.sets.push(set);
+    }
+    this.enqueueMutation('set', set.id, 'upsert', set);
+    this.persist();
+  }
+
+  public deleteSet(setId: string) {
+    const idx = this.state.sets.findIndex((s) => s.id === setId);
+    if (idx >= 0) {
+      const now = new Date().toISOString();
+      this.state.sets[idx].deletedAt = now;
+      this.state.sets[idx].updatedAt = now;
+      this.enqueueMutation('set', setId, 'delete', { id: setId, deletedAt: now });
+      this.persist();
+    }
+  }
+
+  public upsertCustomFood(food: CustomFood) {
+    const idx = this.state.customFoods.findIndex((f) => f.id === food.id);
+    if (idx >= 0) {
+      this.state.customFoods[idx] = food;
+    } else {
+      this.state.customFoods.push(food);
+    }
+    this.enqueueMutation('customFood', food.id, 'upsert', food);
+    this.persist();
+  }
+
+  public deleteCustomFood(foodId: string) {
+    const idx = this.state.customFoods.findIndex((f) => f.id === foodId);
+    if (idx >= 0) {
+      const now = new Date().toISOString();
+      this.state.customFoods[idx].deletedAt = now;
+      this.state.customFoods[idx].updatedAt = now;
+      this.enqueueMutation('customFood', foodId, 'delete', { id: foodId, deletedAt: now });
+      this.persist();
+    }
+  }
+
+  public upsertRecipe(recipe: Recipe) {
+    const idx = this.state.recipes.findIndex((r) => r.id === recipe.id);
+    if (idx >= 0) {
+      this.state.recipes[idx] = recipe;
+    } else {
+      this.state.recipes.push(recipe);
+    }
+    this.enqueueMutation('recipe', recipe.id, 'upsert', recipe);
+    this.persist();
+  }
+
+  public deleteRecipe(recipeId: string) {
+    const idx = this.state.recipes.findIndex((r) => r.id === recipeId);
+    if (idx >= 0) {
+      const now = new Date().toISOString();
+      this.state.recipes[idx].deletedAt = now;
+      this.state.recipes[idx].updatedAt = now;
+      this.enqueueMutation('recipe', recipeId, 'delete', { id: recipeId, deletedAt: now });
+      this.persist();
+    }
+  }
+
+  public upsertFoodLog(log: FoodLog) {
+    const idx = this.state.foodLogs.findIndex((f) => f.id === log.id);
+    if (idx >= 0) {
+      this.state.foodLogs[idx] = log;
+    } else {
+      this.state.foodLogs.push(log);
+    }
+    this.enqueueMutation('foodLog', log.id, 'upsert', log);
+    this.persist();
+  }
+
+  public deleteFoodLog(logId: string) {
+    const idx = this.state.foodLogs.findIndex((f) => f.id === logId);
+    if (idx >= 0) {
+      const now = new Date().toISOString();
+      this.state.foodLogs[idx].deletedAt = now;
+      this.state.foodLogs[idx].updatedAt = now;
+      this.enqueueMutation('foodLog', logId, 'delete', { id: logId, deletedAt: now });
+      this.persist();
+    }
+  }
+
+  public addWaterLog(log: WaterLog) {
+    this.state.waterLogs.push(log);
+    this.enqueueMutation('waterLog', log.id, 'upsert', log);
+    this.persist();
+  }
+
+  public setWaterTotalForDay(date: string, amountMl: number) {
+    // Soft delete existing water logs for day
+    const now = new Date().toISOString();
+    this.state.waterLogs.forEach((w) => {
+      if (w.date === date && !w.deletedAt) {
+        w.deletedAt = now;
+        w.updatedAt = now;
+        this.enqueueMutation('waterLog', w.id, 'delete', { id: w.id, deletedAt: now });
+      }
+    });
+    if (amountMl > 0) {
+      const newLog: WaterLog = {
+        id: generateId(),
+        userId: this.state.user?.id || 'default_user',
+        date,
+        amountMl,
+        loggedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      };
+      this.state.waterLogs.push(newLog);
+      this.enqueueMutation('waterLog', newLog.id, 'upsert', newLog);
+    }
+    this.persist();
+  }
+
+  // --- OUTBOX & SYNC ---
+  private enqueueMutation(
+    entity: SyncMutation['entity'],
+    entityId: string,
+    op: 'upsert' | 'delete',
+    payload: any
+  ) {
+    const mutation: SyncMutation = {
+      mutationId: generateId(),
+      entity,
+      entityId,
+      op,
+      payload,
+      createdAt: new Date().toISOString(),
+      attempts: 0,
+    };
+    this.state.outbox.push(mutation);
+    // Cheap: the outbox is bounded by the athlete's distinct rows, so this
+    // rebuild stays small and gives a hard bound rather than a soft one.
+    this.compactOutbox();
+  }
+
+  /**
+   * The server upserts a single row per (entity, entityId) and keeps only the
+   * newest version, so any mutation superseded by a later one for the same row
+   * is dead weight: we would keep re-sending it, re-serializing it into every
+   * save, and holding it for as long as the device stays offline. Collapse to
+   * the newest mutation per row.
+   */
+  private compactOutbox() {
+    const newest = new Map<string, SyncMutation>();
+    for (const m of this.state.outbox) newest.set(`${m.entity}:${m.entityId}`, m);
+    this.state.outbox = [...newest.values()];
+  }
+
+  public removeAckedMutations(mutationIds: string[]) {
+    const idSet = new Set(mutationIds);
+    this.state.outbox = this.state.outbox.filter((m) => !idSet.has(m.mutationId));
+    this.persist();
+  }
+
+  public setSyncResult(lastSyncAt: string, newServerCursor: number) {
+    this.state.lastSyncAt = lastSyncAt;
+    this.state.serverCursor = newServerCursor;
+    this.persist();
+  }
+
+  /** Increment attempts for unacked mutations after a failed push (for backoff). */
+  public noteSyncFailure() {
+    this.state.outbox.forEach((m) => { m.attempts = (m.attempts || 0) + 1; });
+    this.persist();
+  }
+
+  /**
+   * Apply pulled server rows with Last-Write-Wins + deletes-win.
+   * Row shape: { entity, data, serverSeq, deletedAt }.
+   */
+  public applyPullRows(rows: { entity: string; data: any; serverSeq: number; deletedAt?: string | null }[]) {
+    if (!rows || rows.length === 0) return;
+    for (const row of rows) {
+      const data = row.data || {};
+      const id: string | undefined = data.id || row.data?.entityId;
+      const deletedAt: string | null | undefined = row.deletedAt || data.deletedAt || null;
+      const updatedAt: string | undefined = data.updatedAt;
+      try {
+        switch (row.entity) {
+          case 'session': {
+            if (!id) break;
+            const idx = this.state.sessions.findIndex((s) => s.id === id);
+            if (deletedAt) {
+              if (idx >= 0) {
+                const cur = this.state.sessions[idx];
+                if (!cur.deletedAt || (updatedAt && updatedAt >= (cur.updatedAt || ''))) {
+                  this.state.sessions[idx] = { ...cur, ...data, deletedAt, updatedAt: updatedAt || cur.updatedAt };
+                }
+              }
+              // Cascade: soft-delete sets of deleted session
+              this.state.sets.forEach((st) => {
+                if (st.sessionId === id && !st.deletedAt) {
+                  st.deletedAt = deletedAt;
+                  st.updatedAt = updatedAt || st.updatedAt;
+                }
+              });
+            } else if (idx >= 0) {
+              const cur = this.state.sessions[idx];
+              if (!updatedAt || updatedAt >= (cur.updatedAt || '')) this.state.sessions[idx] = { ...cur, ...data };
+            } else {
+              this.state.sessions.unshift(data);
+            }
+            break;
+          }
+          case 'set': {
+            if (!id) break;
+            const idx = this.state.sets.findIndex((s) => s.id === id);
+            if (deletedAt) {
+              if (idx >= 0) this.state.sets[idx] = { ...this.state.sets[idx], ...data, deletedAt };
+            } else if (idx >= 0) {
+              const cur = this.state.sets[idx];
+              if (!updatedAt || updatedAt >= (cur.updatedAt || '')) this.state.sets[idx] = { ...cur, ...data };
+            } else {
+              this.state.sets.push(data);
+            }
+            break;
+          }
+          case 'template': {
+            if (!id) break;
+            const idx = this.state.templates.findIndex((t) => t.id === id);
+            if (deletedAt) {
+              if (idx >= 0) this.state.templates[idx] = { ...this.state.templates[idx], ...data, deletedAt };
+            } else if (idx >= 0) {
+              this.state.templates[idx] = { ...this.state.templates[idx], ...data };
+            } else {
+              this.state.templates.push(data);
+            }
+            break;
+          }
+          case 'foodLog': {
+            if (!id) break;
+            const idx = this.state.foodLogs.findIndex((f) => f.id === id);
+            if (deletedAt) {
+              if (idx >= 0) this.state.foodLogs[idx] = { ...this.state.foodLogs[idx], ...data, deletedAt };
+            } else if (idx >= 0) {
+              this.state.foodLogs[idx] = { ...this.state.foodLogs[idx], ...data };
+            } else {
+              this.state.foodLogs.push(data);
+            }
+            break;
+          }
+          case 'waterLog': {
+            if (!id) break;
+            const idx = this.state.waterLogs.findIndex((w) => w.id === id);
+            if (deletedAt) {
+              if (idx >= 0) this.state.waterLogs[idx] = { ...this.state.waterLogs[idx], ...data, deletedAt };
+            } else if (idx >= 0) {
+              this.state.waterLogs[idx] = { ...this.state.waterLogs[idx], ...data };
+            } else {
+              this.state.waterLogs.push(data);
+            }
+            break;
+          }
+          case 'customFood': {
+            if (!id) break;
+            const idx = this.state.customFoods.findIndex((f) => f.id === id);
+            if (deletedAt) {
+              if (idx >= 0) this.state.customFoods[idx] = { ...this.state.customFoods[idx], ...data, deletedAt };
+            } else if (idx >= 0) {
+              this.state.customFoods[idx] = { ...this.state.customFoods[idx], ...data };
+            } else {
+              this.state.customFoods.push(data);
+            }
+            break;
+          }
+          case 'recipe': {
+            if (!id) break;
+            const idx = this.state.recipes.findIndex((r) => r.id === id);
+            if (deletedAt) {
+              if (idx >= 0) this.state.recipes[idx] = { ...this.state.recipes[idx], ...data, deletedAt };
+            } else if (idx >= 0) {
+              this.state.recipes[idx] = { ...this.state.recipes[idx], ...data };
+            } else {
+              this.state.recipes.push(data);
+            }
+            break;
+          }
+          case 'dietProfile': {
+            if (deletedAt) {
+              if (this.state.dietProfile && this.state.dietProfile.id === id) this.state.dietProfile = null;
+            } else {
+              this.state.dietProfile = { ...this.state.dietProfile, ...data };
+            }
+            break;
+          }
+          case 'consent': {
+            if (!id) break;
+            const idx = this.state.consents.findIndex((c) => c.id === id);
+            if (deletedAt) {
+              if (idx >= 0) this.state.consents.splice(idx, 1);
+            } else if (idx >= 0) {
+              this.state.consents[idx] = { ...this.state.consents[idx], ...data };
+            } else {
+              this.state.consents.push(data);
+            }
+            break;
+          }
+          case 'user': {
+            if (!deletedAt && id && this.state.user && this.state.user.id === id) {
+              this.state.user = { ...this.state.user, ...data };
+            }
+            break;
+          }
+          default:
+            break;
+        }
+      } catch { /* ignore malformed rows */ }
+    }
+    this.persist();
+  }
+
+  /**
+   * Full database wipe (account deletion or logout). Async because the
+   * underlying storage is: callers must await this or the next account can
+   * start writing before the removals land, and a crash mid-logout would
+   * leave the previous athlete's data on disk.
+   */
+  public async wipe(): Promise<void> {
+    if (this.persistTimer) {
+      clearTimeout(this.persistTimer);
+      this.persistTimer = null;
+    }
+    const userId = this.state.user?.id;
+    this.replaceState(this.getEmptyState());
+    this.notify();
+    try {
+      // Let any queued save land first, otherwise it would write the old
+      // snapshot back over the keys we are about to remove.
+      await this.writeChain;
+      await Promise.all([
+        safeStorage.removeItem(LEGACY_STORAGE_KEY),
+        safeStorage.removeItem(ACTIVE_USER_KEY),
+        userId ? safeStorage.removeItem(storageKeyFor(userId)) : Promise.resolve(),
+      ]);
+    } catch (e) {
+      console.error('Error wiping local DB', e);
+    }
+  }
+}
+
+export const localDb = new LocalDatabase();
