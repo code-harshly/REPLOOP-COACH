@@ -28,17 +28,7 @@
       "package": "com.reploop.coach",
       "permissions": [
         "android.permission.ACTIVITY_RECOGNITION"
-      ],
-      "splash": {
-        "image": "./assets/splash.png",
-        "resizeMode": "contain",
-        "backgroundColor": "#000000",
-        "mdpi": "./assets/splash.png",
-        "hdpi": "./assets/splash.png",
-        "xhdpi": "./assets/splash.png",
-        "xxhdpi": "./assets/splash.png",
-        "xxxhdpi": "./assets/splash.png"
-      }
+      ]
     },
     "web": {
       "favicon": "./assets/splash.png"
@@ -74,8 +64,9 @@
     "extra": {
       "router": {},
       "eas": {
-        "projectId": "REPLACE_WITH_EAS_PROJECT_ID"
+        "projectId": "7d1d33d6-cd65-4c87-9ada-c280a4fa7cd1"
       }
-    }
+    },
+    "owner": "reploop"
   }
 }
