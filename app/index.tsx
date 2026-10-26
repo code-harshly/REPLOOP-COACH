@@ -216,6 +216,7 @@ const CoachShell: React.FC<{
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isMealBuilderOpen, setIsMealBuilderOpen] = useState(false);
+  const [isWorkoutTemplateBuilderOpen, setIsWorkoutTemplateBuilderOpen] = useState(false);
   const [totalUnread, setTotalUnread] = useState(0);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
 
@@ -250,6 +251,7 @@ const CoachShell: React.FC<{
     setIsProfileOpen(false);
     setIsSettingsOpen(false);
     setIsMealBuilderOpen(false);
+    setIsWorkoutTemplateBuilderOpen(false);
     setCurrentTab(tab);
   };
 
@@ -305,7 +307,9 @@ const CoachShell: React.FC<{
           onLogout={onLogout}
         />
       )}
-      {currentTab === 'workout' && <CoachWorkoutScreen />}
+      {currentTab === 'workout' && (
+        <CoachWorkoutScreen onTemplateBuilderVisibilityChange={setIsWorkoutTemplateBuilderOpen} />
+      )}
       {currentTab === 'diet' && <CoachDietScreen onNewMeal={() => setIsMealBuilderOpen(true)} />}
       {currentTab === 'chat' && (
         <ChatListScreen onOpenThread={(id) => setThreadClientId(id)} />
@@ -318,7 +322,14 @@ const CoachShell: React.FC<{
         currentTab={currentTab}
         onSelectTab={handleSelectTab}
         badges={{ chat: totalUnread }}
-        visible={!detailClientId && !threadClientId && !isProfileOpen && !isSettingsOpen && !isMealBuilderOpen}
+        visible={
+          !detailClientId &&
+          !threadClientId &&
+          !isProfileOpen &&
+          !isSettingsOpen &&
+          !isMealBuilderOpen &&
+          !isWorkoutTemplateBuilderOpen
+        }
       />
 
       {/* Full-screen overlay: Coach Profile */}

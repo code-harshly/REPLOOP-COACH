@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { View, Text, ScrollView, Pressable, StyleSheet, RefreshControl } from 'react-native';
+import { Image as ExpoImage } from 'expo-image';
 import { useTheme } from '../../theme/tokens';
 import {
   Screen,
@@ -395,11 +396,21 @@ export const ClientDetailScreen: React.FC<ClientDetailScreenProps> = ({
                   width: 48, height: 48, borderRadius: 24,
                   alignItems: 'center', justifyContent: 'center',
                   backgroundColor: tokens.accent,
+                  overflow: 'hidden',
                 }}
               >
-                <Text style={{ fontWeight: '800', fontSize: 16, color: tokens.onAccent }}>
-                  {initialsOf(name)}
-                </Text>
+                {profile?.avatarUrl ? (
+                  <ExpoImage
+                    source={{ uri: profile.avatarUrl }}
+                    style={{ width: 48, height: 48, borderRadius: 24 }}
+                    contentFit="cover"
+                    accessibilityLabel={`${name} profile picture`}
+                  />
+                ) : (
+                  <Text style={{ fontWeight: '800', fontSize: 16, color: tokens.onAccent }}>
+                    {initialsOf(name)}
+                  </Text>
+                )}
               </View>
               <View>
                 <Text style={{ fontSize: 20, fontWeight: '800', color: tokens.textPrimary }} numberOfLines={1}>
@@ -621,7 +632,7 @@ export const ClientDetailScreen: React.FC<ClientDetailScreenProps> = ({
                           gap: 10,
                         }}
                       >
-                        <ExerciseThumbnail name={firstEx?.name || t.name} size={40} />
+                        <ExerciseThumbnail name={firstEx?.name || t.name} images={firstEx?.images} size={40} />
                         <View style={{ flex: 1 }}>
                           <Text style={{ fontSize: 14, fontWeight: '700', color: tokens.textPrimary }} numberOfLines={1}>
                             {t.name}

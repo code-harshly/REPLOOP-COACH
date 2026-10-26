@@ -19,7 +19,7 @@ import {
 } from '../../components/ui/BasicComponents';
 import { SPACING } from '../../theme/spacing';
 import { Dialog } from '../../components/ui/Modals';
-import { ExercisePickerModal, DEFAULT_PRESCRIPTION, type ExercisePrescription } from './ExercisePickerModal';
+import { ExercisePickerScreen, DEFAULT_PRESCRIPTION, type ExercisePrescription } from './ExercisePickerScreen';
 import { ExerciseThumbnail } from './ExerciseThumbnail';
 import {
   ChevronLeft,
@@ -229,7 +229,7 @@ export const TemplateBuilderScreen: React.FC<TemplateBuilderScreenProps> = ({
               return (
                 <Card key={te.id || index} style={styles.exCard}>
                   <View style={styles.exHeader}>
-                    <ExerciseThumbnail name={ex?.name || 'Exercise'} size={40} />
+                    <ExerciseThumbnail name={ex?.name || 'Exercise'} images={ex?.images} size={40} />
                     <View style={{ flex: 1 }}>
                       <Text numberOfLines={1} style={[styles.exName, { color: tokens.textPrimary }]}>
                         {ex?.name || 'Exercise'}
@@ -306,13 +306,14 @@ export const TemplateBuilderScreen: React.FC<TemplateBuilderScreenProps> = ({
         </ScrollView>
       </Screen>
 
-      <ExercisePickerModal
-        isOpen={pickerOpen}
-        onClose={() => setPickerOpen(false)}
-        title="Add Exercise"
-        selectedExerciseIds={draft.exercises.map((te) => te.exerciseId)}
-        onSelectExercise={handleAddExercise}
-      />
+      {pickerOpen ? (
+        <ExercisePickerScreen
+          onClose={() => setPickerOpen(false)}
+          title="Add Exercise"
+          selectedExerciseIds={draft.exercises.map((te) => te.exerciseId)}
+          onSelectExercise={handleAddExercise}
+        />
+      ) : null}
 
       <Dialog
         isOpen={showDiscardConfirm}

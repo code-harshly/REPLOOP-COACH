@@ -1,5 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet, Pressable, ScrollView } from 'react-native';
+import { Image as ExpoImage } from 'expo-image';
 import { useTheme } from '../theme/tokens';
 import { BottomSheet } from './ui/Modals';
 import { coachDb } from '../db/coachDb';
@@ -42,7 +43,8 @@ export const ClientPickerPopup: React.FC<ClientPickerPopupProps> = ({
         ) : (
           <ScrollView showsVerticalScrollIndicator={false} style={styles.list}>
             {links.map((link) => {
-              const name = coachDb.getClientProfile(link.clientId)?.name?.trim() || 'Athlete';
+              const profile = coachDb.getClientProfile(link.clientId);
+              const name = profile?.name?.trim() || 'Athlete';
               const days = programDaysLeft(link);
               return (
                 <Pressable
@@ -57,10 +59,19 @@ export const ClientPickerPopup: React.FC<ClientPickerPopupProps> = ({
                     },
                   ]}
                 >
-                  <View style={[styles.avatar, { backgroundColor: tokens.accent }]}>
-                    <Text style={[styles.avatarText, { color: tokens.onAccent }]}>
-                      {initialsOf(name)}
-                    </Text>
+                  <View style={[styles.avatar, { backgroundColor: tokens.accent, overflow: 'hidden' }]}>
+                    {profile?.avatarUrl ? (
+                      <ExpoImage
+                        source={{ uri: profile.avatarUrl }}
+                        style={{ width: '100%', height: '100%' }}
+                        contentFit="cover"
+                        accessibilityLabel={`${name} profile picture`}
+                      />
+                    ) : (
+                      <Text style={[styles.avatarText, { color: tokens.onAccent }]}>
+                        {initialsOf(name)}
+                      </Text>
+                    )}
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={[styles.name, { color: tokens.textPrimary }]} numberOfLines={1}>

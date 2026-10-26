@@ -6,6 +6,7 @@ import {
   ScrollView,
   RefreshControl,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { useTheme } from '../../theme/tokens';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WorkoutTemplate } from '../../types';
@@ -35,7 +36,9 @@ import { TemplateBuilderScreen } from './TemplateBuilderScreen';
 import { ExerciseThumbnail } from './ExerciseThumbnail';
 import { isOnline } from '../../lib/network';
 
-export const CoachWorkoutScreen: React.FC = () => {
+export const CoachWorkoutScreen: React.FC<{
+  onTemplateBuilderVisibilityChange?: (visible: boolean) => void;
+}> = ({ onTemplateBuilderVisibilityChange }) => {
   const { tokens } = useTheme();
   const insets = useSafeAreaInsets();
 
@@ -50,6 +53,10 @@ export const CoachWorkoutScreen: React.FC = () => {
   const [assignState, setAssignState] = useState<Record<string, 'assigning' | 'done' | 'error'>>({});
   const [assignError, setAssignError] = useState<string | null>(null);
   const [syncStatus, setSyncStatus] = useState<CoachSyncStatus | null>(null);
+
+  useEffect(() => {
+    onTemplateBuilderVisibilityChange?.(builderOpen);
+  }, [builderOpen, onTemplateBuilderVisibilityChange]);
 
   useEffect(() => {
     const unsubDb = coachDb.subscribe(() => setTick((t) => t + 1));
@@ -248,13 +255,33 @@ export const CoachWorkoutScreen: React.FC = () => {
                 const state = assignState[tmpl.id];
                 const busy = state === 'assigning';
                 const done = state === 'done';
+                const firstExercise = EXERCISE_LIBRARY.find(
+                  (exercise) => exercise.id === tmpl.exercises[0]?.exerciseId
+                );
                 return (
                   <Card key={tmpl.id} style={styles.templateCard}>
+                    <View style={[styles.templateArt, { backgroundColor: tokens.surfaceElevated }]}>
+                      {firstExercise?.images?.main || firstExercise?.images?.start || firstExercise?.images?.peak ? (
+                        <Image
+                          source={{
+                            uri: `https://exercise-dataset.com/${(
+                              firstExercise.images.main ??
+                              firstExercise.images.start ??
+                              firstExercise.images.peak
+                            )?.replace(/^\/+/, '')}`,
+                          }}
+                          cachePolicy="disk"
+                          contentFit="cover"
+                          style={StyleSheet.absoluteFill}
+                          accessibilityLabel={`${firstExercise.name} workout artwork`}
+                        />
+                      ) : null}
+                      <View style={styles.templateArtShade} />
+                    </View>
                     <View style={styles.templateHeader}>
-                      <ExerciseThumbnail
-                        name={EXERCISE_LIBRARY.find((e) => e.id === tmpl.exercises[0]?.exerciseId)?.name || tmpl.name}
-                        size={44}
-                      />
+                      {firstExercise ? (
+                        <ExerciseThumbnail name={firstExercise.name} images={firstExercise.images} size={44} />
+                      ) : null}
                       <View style={{ flex: 1 }}>
                         <Text style={[styles.templateName, { color: tokens.textPrimary }]}>
                           {tmpl.name}
@@ -411,6 +438,18 @@ const styles = StyleSheet.create({
   },
   templateCard: {
     gap: 12,
+  },
+  templateArt: {
+    height: 112,
+    marginHorizontal: -16,
+    marginTop: -16,
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    overflow: 'hidden',
+  },
+  templateArtShade: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(0,0,0,0.12)',
   },
   templateHeader: {
     flexDirection: 'row',

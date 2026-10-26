@@ -211,6 +211,7 @@ export const CoachHomeScreen: React.FC<CoachHomeScreenProps> = ({
       return {
         clientId: link.clientId,
         name: profile?.name?.trim() ? profile!.name : 'Athlete',
+        avatarUrl: profile?.avatarUrl ?? null,
         last,
         weekSets,
         adherence: Math.round((loggedDays / 7) * 100),
@@ -267,9 +268,18 @@ export const CoachHomeScreen: React.FC<CoachHomeScreenProps> = ({
               },
             ]}
           >
-            <Text style={{ fontSize: 16, fontWeight: '700', color: tokens.textPrimary }}>
-              {initialsOf(coachName)}
-            </Text>
+            {profile?.avatarUrl ? (
+              <ExpoImage
+                source={{ uri: profile.avatarUrl }}
+                style={{ width: 44, height: 44, borderRadius: 22 }}
+                contentFit="cover"
+                accessibilityLabel={`${coachName} profile picture`}
+              />
+            ) : (
+              <Text style={{ fontSize: 16, fontWeight: '700', color: tokens.textPrimary }}>
+                {initialsOf(coachName)}
+              </Text>
+            )}
           </Pressable>
 
           <AnchoredMenu
@@ -310,9 +320,18 @@ export const CoachHomeScreen: React.FC<CoachHomeScreenProps> = ({
                 borderWidth: 2, borderColor: tokens.border,
               }}
             >
-              <Text style={{ fontWeight: '800', fontSize: 24, color: tokens.onAccent }}>
-                {initialsOf(profile?.name || coachName)}
-              </Text>
+              {profile?.avatarUrl ? (
+                <ExpoImage
+                  source={{ uri: profile.avatarUrl }}
+                  style={{ width: 76, height: 76, borderRadius: 38 }}
+                  contentFit="cover"
+                  accessibilityLabel={`${profile.name || coachName} profile picture`}
+                />
+              ) : (
+                <Text style={{ fontWeight: '800', fontSize: 24, color: tokens.onAccent }}>
+                  {initialsOf(profile?.name || coachName)}
+                </Text>
+              )}
             </View>
             <View style={{ flex: 1, flexDirection: 'row', justifyContent: 'space-around' }}>
               <View style={{ alignItems: 'center' }}>
@@ -408,9 +427,13 @@ export const CoachHomeScreen: React.FC<CoachHomeScreenProps> = ({
                         borderWidth: 1, borderColor: tokens.border,
                       }}
                     >
-                      <Text style={{ fontWeight: '800', color: tokens.textPrimary }}>
-                        {initialsOf(requestName || profile?.name)}
-                      </Text>
+                      {profile?.avatarUrl ? (
+                        <ExpoImage source={{ uri: profile.avatarUrl }} style={{ width: 44, height: 44, borderRadius: 22 }} contentFit="cover" />
+                      ) : (
+                        <Text style={{ fontWeight: '800', color: tokens.textPrimary }}>
+                          {initialsOf(requestName || profile?.name)}
+                        </Text>
+                      )}
                     </View>
                     <View style={{ flex: 1 }}>
                       <Text style={{ fontSize: 14, fontWeight: '700', color: tokens.textPrimary }} numberOfLines={1}>
@@ -588,9 +611,18 @@ export const CoachHomeScreen: React.FC<CoachHomeScreenProps> = ({
                       backgroundColor: tokens.accent,
                     }}
                   >
-                    <Text style={{ fontWeight: '800', fontSize: 16, color: tokens.onAccent }}>
-                      {initialsOf(row.name)}
-                    </Text>
+                    {row.avatarUrl ? (
+                      <ExpoImage
+                        source={{ uri: row.avatarUrl }}
+                        style={{ width: 48, height: 48, borderRadius: 24 }}
+                        contentFit="cover"
+                        accessibilityLabel={`${row.name} profile picture`}
+                      />
+                    ) : (
+                      <Text style={{ fontWeight: '800', fontSize: 16, color: tokens.onAccent }}>
+                        {initialsOf(row.name)}
+                      </Text>
+                    )}
                   </View>
                   <View style={{ flex: 1 }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>

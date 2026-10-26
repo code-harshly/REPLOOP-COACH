@@ -5,18 +5,17 @@ import {
   Text,
   Pressable,
   ScrollView,
+  KeyboardAvoidingView,
   StyleSheet,
-  Dimensions,
   useWindowDimensions,
   DimensionValue,
   Animated,
   PanResponder,
+  Platform,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../theme/tokens';
 import { X } from 'lucide-react-native';
-
-const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
 const ENTRY_SPRING = { damping: 28, stiffness: 260, useNativeDriver: true };
 const EXIT_DURATION = 220;
@@ -33,24 +32,29 @@ export const BottomSheet: React.FC<{
   size?: 'sm' | 'md' | 'lg';
   maxHeight?: DimensionValue;
   compact?: boolean;
+  sideMargin?: number;
   /**
    * When false, children render in a plain flex container instead of the
    * built-in ScrollView — for sheets that manage their own scroll areas
    * and fixed footers.
    */
   scroll?: boolean;
-}> = ({ isOpen, onClose, title, header, children, size = 'md', maxHeight, compact = false, scroll = true }) => {
+}> = ({ isOpen, onClose, title, header, children, size = 'md', maxHeight, compact = false, scroll = true, sideMargin = 0 }) => {
   const { tokens } = useTheme();
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
 
   // Height mapping for calibrated sizes
   const heightMap: Record<'sm' | 'md' | 'lg', number> = {
-    sm: Math.round(SCREEN_HEIGHT * 0.45), // Small modals (quick actions, 45%)
-    md: Math.round(SCREEN_HEIGHT * 0.70), // Medium modals (standard, most common, 70%)
-    lg: Math.round(SCREEN_HEIGHT * 0.85), // Large modals (long lists, detailed forms, 85%)
+    sm: Math.round(windowHeight * 0.45), // Small modals (quick actions, 45%)
+    md: Math.round(windowHeight * 0.70), // Medium modals (standard, most common, 70%)
+    lg: Math.round(windowHeight * 0.85), // Large modals (long lists, detailed forms, 85%)
   };
 
   const targetHeight = (maxHeight ?? (compact ? heightMap.sm : heightMap[size])) as number;
+  const [availableHeight, setAvailableHeight] = useState(windowHeight);
+  const sheetHeight = Math.max(1, Math.min(targetHeight, availableHeight));
+  const sheetBottomOffset = sideMargin > 0 ? Math.max(insets.bottom, 12) : 0;
 
   // Internal mount state so the exit animation can play before unmounting.
   const [rendered, setRendered] = useState(isOpen);
@@ -70,7 +74,7 @@ export const BottomSheet: React.FC<{
 
   const animateOut = () => {
     Animated.timing(translateY, {
-      toValue: targetHeight,
+      toValue: sheetHeight,
       duration: EXIT_DURATION,
       useNativeDriver: true,
     }).start(({ finished }) => {
@@ -132,7 +136,7 @@ export const BottomSheet: React.FC<{
   // Animates the scrim token's own alpha (1 -> 0). Previously this multiplied a
   // separate constant against an opaque fill, which double-counted the alpha.
   const backdropOpacity = translateY.interpolate({
-    inputRange: [0, targetHeight],
+    inputRange: [0, sheetHeight],
     outputRange: [1, 0],
     extrapolate: 'clamp',
   });
@@ -146,7 +150,10 @@ export const BottomSheet: React.FC<{
       animationType="none"
       onRequestClose={requestClose}
     >
-      <View style={styles.overlay}>
+      <KeyboardAvoidingView
+        style={styles.overlay}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      >
         <Animated.View
           style={[styles.backdrop, { backgroundColor: tokens.scrim, opacity: backdropOpacity }]}
         >
@@ -156,18 +163,32 @@ export const BottomSheet: React.FC<{
             accessibilityLabel="Close"
           />
         </Animated.View>
-        <Animated.View
-          style={[
-            styles.bottomSheetContainer,
-            {
-              backgroundColor: tokens.surface,
-              borderColor: tokens.border,
-              height: targetHeight,
-              maxHeight: targetHeight,
-              transform: [{ translateY }],
-            },
-          ]}
+        <View
+          testID="bottom-sheet-keyboard-host"
+          style={styles.keyboardSheetHost}
+          onLayout={(event) => {
+            const height = event.nativeEvent.layout.height;
+            setAvailableHeight((previous) => (previous === height ? previous : height));
+          }}
         >
+          <Animated.View
+            style={[
+              styles.bottomSheetContainer,
+              {
+                backgroundColor: tokens.surface,
+                borderColor: tokens.border,
+                height: sheetHeight,
+                maxHeight: sheetHeight,
+                marginBottom: sheetBottomOffset,
+                transform: [{ translateY }],
+              },
+              sideMargin > 0 && {
+                marginHorizontal: sideMargin,
+                borderRadius: 24,
+                borderWidth: 1,
+              },
+            ]}
+          >
           <View {...panResponder.panHandlers}>
             {/* Drag Handle */}
             <View style={[styles.dragHandle, { backgroundColor: tokens.border }]} />
@@ -223,8 +244,9 @@ export const BottomSheet: React.FC<{
               {children}
             </View>
           )}
-        </Animated.View>
-      </View>
+          </Animated.View>
+        </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 };
@@ -432,6 +454,10 @@ export const AnchoredMenu: React.FC<{
 
 const styles = StyleSheet.create({
   overlay: {
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
+  keyboardSheetHost: {
     flex: 1,
     justifyContent: 'flex-end',
   },

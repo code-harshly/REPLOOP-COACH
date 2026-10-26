@@ -240,7 +240,7 @@ export const ChatThreadScreen: React.FC<ChatThreadScreenProps> = ({ clientId, on
           KeyboardAvoidingView under-shifted inside absolute-fill overlays. */}
       <View
         testID="coach-thread-body"
-        style={{ flex: 1, paddingBottom: keyboardHeight > 0 ? keyboardHeight + 8 : 0 }}
+        style={{ flex: 1, paddingBottom: keyboardHeight > 0 ? keyboardHeight + 30 : 0 }}
       >
         {/* Header */}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingBottom: SPACING.xs }}>

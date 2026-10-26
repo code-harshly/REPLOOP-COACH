@@ -3,6 +3,7 @@ import type { CoachProfile, CoachClientLink, CoachReview, CoachStats, User } fro
 
 export interface CoachProfileInput {
   name: string;
+  avatarUrl?: string | null;
   gym: string;
   specialties: string[];
   bio: string;
@@ -18,6 +19,7 @@ function toCoachProfile(row: any): CoachProfile {
   return {
     id: row.id,
     name: row.name ?? '',
+    avatarUrl: row.avatar_url ?? null,
     gym: row.gym ?? '',
     specialties: Array.isArray(row.specialties) ? row.specialties : [],
     bio: row.bio ?? '',
@@ -45,7 +47,7 @@ export async function getCoachProfile(): Promise<CoachProfile | null> {
  * Preflight: verify the coach backend migration has been applied.
  * Returns null when healthy, otherwise a human-readable diagnosis.
  * Auth working + this failing almost always means the coach migrations
- * (coach_schema.sql through coach_schema_v5.sql) were never run in the
+ * (coach_schema.sql through coach_schema_v7.sql) were never run in the
  * Supabase SQL Editor.
  */
 export async function checkCoachBackend(): Promise<string | null> {
@@ -57,7 +59,7 @@ export async function checkCoachBackend(): Promise<string | null> {
   if (!error) return null;
   const msg = String(error.message || error);
   if (/relation .* does not exist|Could not find the table|schema cache/i.test(msg)) {
-    return 'Coach backend tables are missing. Run COACH/supabase/coach_schema.sql, coach_schema_v2.sql, coach_schema_v3.sql, coach_schema_v4.sql, coach_schema_v5.sql, then coach_schema_v6.sql in order in your Supabase project SQL Editor (after the client schema), then retry.';
+    return 'Coach backend tables are missing. Run COACH/supabase/coach_schema.sql through coach_schema_v7.sql in order in your Supabase project SQL Editor (after the client schema), then run CLIENTS/supabase/profile_pictures.sql, then retry.';
   }
   if (/row-level security|permission denied|not authorized|JWT/i.test(msg)) {
     return 'Cloud blocked the request (RLS/policy). Re-run COACH/supabase/coach_schema.sql so the coach policies are applied, then retry.';
@@ -98,6 +100,7 @@ export async function updateCoachProfile(patch: Partial<CoachProfileInput>): Pro
   if (!ctx) throw new Error('NO_SESSION');
   const row: Record<string, any> = { updated_at: new Date().toISOString() };
   if (patch.name !== undefined) row.name = patch.name.trim();
+  if (patch.avatarUrl !== undefined) row.avatar_url = patch.avatarUrl;
   if (patch.gym !== undefined) row.gym = patch.gym.trim();
   if (patch.specialties !== undefined) row.specialties = patch.specialties;
   if (patch.bio !== undefined) row.bio = patch.bio.trim();
@@ -323,6 +326,7 @@ export async function fetchClientProfiles(clientIds: string[]): Promise<User[]> 
     id: r.id,
     email: r.email ?? '',
     name: r.name ?? '',
+    avatarUrl: r.avatar_url ?? null,
     dob: r.dob ?? '2000-01-01',
     sex: r.sex ?? 'male',
     heightCm: Number(r.height_cm ?? 0),

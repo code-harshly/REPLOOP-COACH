@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, ScrollView, Pressable } from 'react-native';
+import { View, Text, ScrollView, Pressable, Linking, Alert } from 'react-native';
 import { useTheme } from '../../theme/tokens';
 import type { ThemeMode } from '../../types';
 import {
@@ -83,6 +83,24 @@ export const CoachSettingsScreen: React.FC<CoachSettingsScreenProps> = ({
         <Card style={{ gap: SPACING.xs }}>
           <SectionHeader title="Account" />
           <ListRow title="Coach Profile" onPress={onOpenProfile} borderBottom={false} />
+        </Card>
+
+        <Card style={{ gap: SPACING.xs }}>
+          <SectionHeader title="Exercise library" subtitle="Data and illustrations by RepDB" />
+          <Pressable
+            accessibilityRole="link"
+            accessibilityLabel="Exercise data by RepDB, opens repdb.co"
+            onPress={() => {
+              void Linking.openURL('https://repdb.co').catch(() => {
+                Alert.alert('Could not open link', 'Visit https://repdb.co to learn about RepDB exercise data.');
+              });
+            }}
+            style={{ paddingVertical: 8 }}
+          >
+            <Text style={{ color: tokens.accent, fontSize: 13, fontWeight: '700' }}>
+              Exercise data and illustrations by RepDB
+            </Text>
+          </Pressable>
         </Card>
 
         {/* Sign out */}

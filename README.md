@@ -41,3 +41,7 @@ src/lib/        Pure helpers (copied from client app)
 src/data/       Exercise library + food database (copied from client app)
 supabase/       coach_schema.sql — coach_profiles, coach_clients, messages + RLS
 ```
+
+For public profile pictures, apply `coach_schema_v7.sql` after v6 and run
+`CLIENTS/supabase/profile_pictures.sql` after both the client and coach schemas
+have been applied in the shared Supabase project.

@@ -6,7 +6,7 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "dark",
+    "userInterfaceStyle": "automatic",
     "backgroundColor": "#000000",
     "assetBundlePatterns": [
       "**/*"
@@ -30,6 +30,12 @@
     },
     "plugins": [
       "expo-router",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "REPLOOP Coach lets you choose a profile picture for your public coaching profile."
+        }
+      ],
       [
         "expo-sensors",
         {

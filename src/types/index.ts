@@ -38,6 +38,7 @@ export interface User {
   id: string;
   email: string;
   name: string;
+  avatarUrl?: string | null;
   dob: string; // ISO string YYYY-MM-DD
   sex: Sex;
   heightCm: number;
@@ -82,6 +83,17 @@ export interface Exercise {
   equipment: string;
   category: 'barbell' | 'dumbbell' | 'machine' | 'cable' | 'bodyweight' | 'other';
   libraryVersion: number;
+  repdbId?: string;
+  description?: string;
+  difficulty?: string;
+  instructions?: string[];
+  tips?: string[];
+  met?: number | null;
+  images?: {
+    main?: string;
+    start?: string;
+    peak?: string;
+  };
 }
 
 export interface WorkoutTemplate {
@@ -312,6 +324,7 @@ export interface SyncPullResponse {
 export interface CoachProfile {
   id: string; // auth.users.id
   name: string;
+  avatarUrl?: string | null;
   gym: string;
   specialties: string[];
   bio: string;

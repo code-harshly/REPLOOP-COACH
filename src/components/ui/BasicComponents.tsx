@@ -265,7 +265,9 @@ export const IconButton: React.FC<{
   return (
     <Pressable
       accessibilityLabel={label}
+      accessibilityRole="button"
       onPress={disabled ? undefined : onPress}
+      hitSlop={size === 'sm' ? 6 : size === 'md' ? 2 : undefined}
       style={({ pressed }) => [
         styles.iconButton,
         {

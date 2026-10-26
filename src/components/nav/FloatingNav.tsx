@@ -125,6 +125,8 @@ export const FloatingNav: React.FC<FloatingNavProps> = ({
             return (
               <Pressable
                 key={tab.id}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: isActive }}
                 onPress={() => onSelectTab(tab.id)}
                 onLayout={(e) => handleTabLayout(index, e)}
                 style={({ pressed }) => [
@@ -230,8 +232,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#22C55E',
   },
   tabLabel: {
-    fontSize: 10,
-    lineHeight: 12,
+    fontSize: 11,
+    lineHeight: 13,
     letterSpacing: -0.2,
     marginTop: 3,
     textAlign: 'center',

@@ -3,6 +3,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ThemeProvider } from '../../theme/tokens';
 import { CoachWorkoutScreen } from './CoachWorkoutScreen';
 import { Button } from '../../components/ui/BasicComponents';
+import { Image } from 'expo-image';
 import { coachDb } from '../../db/coachDb';
 import type { WorkoutTemplate } from '../../types';
 
@@ -61,13 +62,15 @@ function childText(node: any, seen = new Set<unknown>()): string {
   return childText(node.children ?? node.props?.children, seen);
 }
 
-function mountScreen(): ReturnType<typeof create> {
+function mountScreen(
+  onTemplateBuilderVisibilityChange?: (visible: boolean) => void
+): ReturnType<typeof create> {
   let tree: ReturnType<typeof create> | undefined;
   act(() => {
     tree = create(
       <SafeAreaProvider initialMetrics={METRICS}>
         <ThemeProvider>
-          <CoachWorkoutScreen />
+          <CoachWorkoutScreen onTemplateBuilderVisibilityChange={onTemplateBuilderVisibilityChange} />
         </ThemeProvider>
       </SafeAreaProvider>
     );
@@ -121,6 +124,42 @@ beforeEach(async () => {
 });
 
 describe('CoachWorkoutScreen offline/online assignment', () => {
+  it('reports when the template builder opens and closes', () => {
+    const onVisibilityChange = jest.fn();
+    const tree = mountScreen(onVisibilityChange);
+    const newTemplateButton = tree.root.findAllByType(Button)
+      .find((button) => childText(button).includes('New Template'));
+    expect(newTemplateButton).toBeTruthy();
+
+    act(() => newTemplateButton!.props.onPress());
+    expect(onVisibilityChange).toHaveBeenLastCalledWith(true);
+
+    const backButton = tree.root.findByProps({ accessibilityLabel: 'Back' });
+    act(() => backButton.props.onPress());
+    expect(onVisibilityChange).toHaveBeenLastCalledWith(false);
+    act(() => tree.unmount());
+  });
+
+  it('uses the first exercise illustration as workout template artwork', () => {
+    coachDb.upsertLibraryTemplate({
+      ...template(),
+      exercises: [{
+        id: 'te_1',
+        templateId: 'lib_1',
+        exerciseId: 'ex_bb_bench',
+        plannedSets: 3,
+        sortOrder: 0,
+      }],
+    });
+    const tree = mountScreen();
+    expect(
+      tree.root.findAllByType(Image).some((image) =>
+        image.props.source.uri === 'https://exercise-dataset.com/images/flat/bench-press-start.webp'
+      )
+    ).toBe(true);
+    act(() => tree.unmount());
+  });
+
   it('assigns the template when online', async () => {
     const tree = mountScreen();
     await assignToFirstClient(tree);

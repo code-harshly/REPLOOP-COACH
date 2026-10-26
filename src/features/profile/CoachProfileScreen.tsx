@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, ScrollView, Pressable, RefreshControl } from 'react-native';
+import { Image as ExpoImage } from 'expo-image';
 import { useTheme } from '../../theme/tokens';
 import type { CoachProfile, CoachReview, CoachStats } from '../../types';
 import { updateCoachProfile, fetchMyStats, fetchMyReviews, COACH_DESCRIPTION_MAX_LENGTH } from '../coach/coachService';
@@ -16,6 +17,7 @@ import { ChevronLeft, Crown, Pencil } from 'lucide-react-native';
 import { localDb } from '../../db/localDb';
 import { CoachPremiumSheet } from '../coach/CoachPremiumSheet';
 import { activeCoachPlanId, COACH_PLANS } from '../../lib/premium';
+import { pickProfilePicture, uploadProfilePicture, removeProfilePicture } from './profilePictureService';
 
 interface CoachProfileScreenProps {
   coachProfile: CoachProfile;
@@ -53,6 +55,8 @@ export const CoachProfileScreen: React.FC<CoachProfileScreenProps> = ({
   const [specialties, setSpecialties] = useState<string[]>(coachProfile.specialties);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [pictureBusy, setPictureBusy] = useState(false);
+  const [pictureUrl, setPictureUrl] = useState(coachProfile.avatarUrl ?? null);
   const [stats, setStats] = useState<CoachStats | null>(null);
   const [reviews, setReviews] = useState<CoachReview[]>([]);
   const [refreshing, setRefreshing] = useState(false);
@@ -85,6 +89,45 @@ export const CoachProfileScreen: React.FC<CoachProfileScreenProps> = ({
   const onRefresh = () => {
     setRefreshing(true);
     void loadStats().finally(() => setRefreshing(false));
+  };
+
+  useEffect(() => {
+    setPictureUrl(coachProfile.avatarUrl ?? null);
+  }, [coachProfile.avatarUrl]);
+
+  const handleChangePicture = async () => {
+    if (pictureBusy) return;
+    setPictureBusy(true);
+    setError(null);
+    try {
+      const asset = await pickProfilePicture();
+      if (!asset) return;
+      const avatarUrl = await uploadProfilePicture(asset);
+      const updated = await updateCoachProfile({ avatarUrl });
+      setPictureUrl(avatarUrl);
+      onChanged(updated);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not update your profile picture.');
+    } finally {
+      setPictureBusy(false);
+    }
+  };
+
+  const handleRemovePicture = async () => {
+    if (pictureBusy) return;
+    setPictureBusy(true);
+    setError(null);
+    try {
+      await removeProfilePicture();
+      const updated = await updateCoachProfile({ avatarUrl: null });
+      setPictureUrl(null);
+      onChanged(updated);
+      await removeProfilePicture();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not remove your profile picture.');
+    } finally {
+      setPictureBusy(false);
+    }
   };
 
   const toggleSpecialty = (s: string) => {
@@ -187,7 +230,11 @@ export const CoachProfileScreen: React.FC<CoachProfileScreenProps> = ({
 
         {/* Identity */}
         <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          <View
+          <Pressable
+            onPress={() => void handleChangePicture()}
+            disabled={pictureBusy}
+            accessibilityRole="button"
+            accessibilityLabel={pictureUrl ? 'Change profile picture' : 'Add profile picture'}
             style={{
               width: 56,
               height: 56,
@@ -195,12 +242,17 @@ export const CoachProfileScreen: React.FC<CoachProfileScreenProps> = ({
               alignItems: 'center',
               justifyContent: 'center',
               backgroundColor: tokens.accent,
+              overflow: 'hidden',
             }}
           >
-            <Text style={{ fontWeight: '800', fontSize: 18, color: tokens.onAccent }}>
-              {initialsOf(editing ? name : coachProfile.name)}
-            </Text>
-          </View>
+            {pictureUrl ? (
+              <ExpoImage source={{ uri: pictureUrl }} style={{ width: '100%', height: '100%' }} contentFit="cover" />
+            ) : (
+              <Text style={{ fontWeight: '800', fontSize: 18, color: tokens.onAccent }}>
+                {initialsOf(editing ? name : coachProfile.name)}
+              </Text>
+            )}
+          </Pressable>
           <View style={{ flex: 1 }}>
             <Text style={{ fontSize: 16, fontWeight: '800', color: tokens.textPrimary }}>
               {editing ? name.trim() || 'Coach' : coachProfile.name}
@@ -208,6 +260,18 @@ export const CoachProfileScreen: React.FC<CoachProfileScreenProps> = ({
             <Text style={{ fontSize: 12, marginTop: 2, color: tokens.textSecondary }}>
               {editing ? gym.trim() || 'Gym / studio' : coachProfile.gym || 'Independent coach'}
             </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 6 }}>
+              <Pressable onPress={() => void handleChangePicture()} disabled={pictureBusy}>
+                <Text style={{ fontSize: 12, fontWeight: '700', color: tokens.accent }}>
+                  {pictureBusy ? 'Saving photo…' : pictureUrl ? 'Change photo' : 'Add photo'}
+                </Text>
+              </Pressable>
+              {pictureUrl ? (
+                <Pressable onPress={() => void handleRemovePicture()} disabled={pictureBusy}>
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: tokens.destructive }}>Remove</Text>
+                </Pressable>
+              ) : null}
+            </View>
           </View>
           {!editing && <Pencil size={16} color={tokens.textSecondary} />}
         </Card>
