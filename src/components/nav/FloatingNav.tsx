@@ -41,9 +41,31 @@ export const FloatingNav: React.FC<FloatingNavProps> = ({
   const [pillWidth, setPillWidth] = React.useState(0);
   const [tabOffsets, setTabOffsets] = React.useState<{ [key: number]: number }>({});
   const indicatorX = React.useRef(new Animated.Value(0)).current;
+  const activeIconScale = React.useRef(new Animated.Value(1)).current;
+  const previousTab = React.useRef(currentTab);
   const isFirstRender = React.useRef(true);
 
   const tabs = TABS;
+
+  React.useEffect(() => {
+    if (previousTab.current === currentTab) return;
+    previousTab.current = currentTab;
+    activeIconScale.stopAnimation();
+    Animated.sequence([
+      Animated.spring(activeIconScale, {
+        toValue: 1.14,
+        useNativeDriver: true,
+        speed: 28,
+        bounciness: 8,
+      }),
+      Animated.spring(activeIconScale, {
+        toValue: 1,
+        useNativeDriver: true,
+        speed: 22,
+        bounciness: 6,
+      }),
+    ]).start();
+  }, [currentTab, activeIconScale]);
 
   const handleTabLayout = React.useCallback((index: number, e: LayoutChangeEvent) => {
     const { x, width } = e.nativeEvent.layout;
@@ -135,10 +157,12 @@ export const FloatingNav: React.FC<FloatingNavProps> = ({
                 ]}
               >
                 <View style={styles.tabIconCircle}>
+                <Animated.View style={isActive ? { transform: [{ scale: activeIconScale }] } : undefined}>
                   <Icon
                     size={18}
                     color={isActive ? tokens.onAccent : tokens.textSecondary}
                   />
+                </Animated.View>
                   {/* New activity: green dot (same green as chat buttons). */}
                   {badge > 0 && (
                     <View
