@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, ScrollView, Pressable, RefreshControl } from 'react-native';
+import { View, Text, ScrollView, Pressable, RefreshControl, type ViewInstance } from 'react-native';
 import { Image as ExpoImage } from 'expo-image';
 import { ChevronRight, UserPlus, Phone, Target } from 'lucide-react-native';
 import * as Linking from 'expo-linking';
@@ -62,7 +62,7 @@ export const CoachHomeScreen: React.FC<CoachHomeScreenProps> = ({
 }) => {
   const { tokens } = useTheme();
   const { setSelectedClientId } = useSelectedClient();
-  const avatarButtonRef = useRef<View>(null);
+  const avatarButtonRef = useRef<ViewInstance>(null);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isInviteOpen, setIsInviteOpen] = useState(false);
   const [, setTick] = useState(0);

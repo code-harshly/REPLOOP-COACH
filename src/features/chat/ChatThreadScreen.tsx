@@ -5,6 +5,7 @@ import {
   ScrollView,
   Pressable,
   TextInput,
+  type ScrollViewInstance,
 } from 'react-native';
 import { useTheme } from '../../theme/tokens';
 import { Screen } from '../../components/ui/BasicComponents';
@@ -144,7 +145,7 @@ export const ChatThreadScreen: React.FC<ChatThreadScreenProps> = ({ clientId, on
   // Composer is live only while the program is active and unexpired —
   // ended threads stay readable history (RLS rejects sends too).
   const [canSend, setCanSend] = useState(true);
-  const scrollRef = useRef<ScrollView | null>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const keyboardHeight = useKeyboardHeight();
 
   useEffect(() => {

@@ -8,6 +8,7 @@ import {
   Animated,
   StyleProp,
   ViewStyle,
+  type TextInputInstance,
 } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { useTheme } from '../../theme/tokens';
@@ -437,8 +438,8 @@ export const DobInput: React.FC<{
   const [day, setDay] = React.useState(() => splitIsoDob(value).day);
   const [month, setMonth] = React.useState(() => splitIsoDob(value).month);
   const [year, setYear] = React.useState(() => splitIsoDob(value).year);
-  const monthRef = React.useRef<TextInput>(null);
-  const yearRef = React.useRef<TextInput>(null);
+  const monthRef = React.useRef<TextInputInstance>(null);
+  const yearRef = React.useRef<TextInputInstance>(null);
 
   // External value changed (e.g. profile loaded) — adopt it unless it is
   // just the echo of our own in-progress typing.
