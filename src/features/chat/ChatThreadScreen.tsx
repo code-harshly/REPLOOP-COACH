@@ -7,6 +7,7 @@ import {
   TextInput,
   type ScrollViewInstance,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../theme/tokens';
 import { Screen } from '../../components/ui/BasicComponents';
 import { SPACING, BORDER_RADIUS } from '../../theme/spacing';
@@ -22,6 +23,8 @@ import {
   readThreadSnapshot,
   writeThreadSnapshot,
   hydrateThreadSnapshot,
+  mergeThreadMessages,
+  upsertThreadMessage,
   type PendingMessage,
 } from './chatService';
 import type { ChatMessage } from '../../types';
@@ -135,6 +138,7 @@ const CoachUpdateCard: React.FC<{ message: ChatMessage }> = ({ message }) => {
 
 export const ChatThreadScreen: React.FC<ChatThreadScreenProps> = ({ clientId, onBack }) => {
   const { tokens } = useTheme();
+  const insets = useSafeAreaInsets();
   // Seed from the thread snapshot so previous chats paint instantly —
   // the network refresh below runs silently behind.
   const [messages, setMessages] = useState<ChatMessage[]>(() => readThreadSnapshot(clientId)?.messages ?? []);
@@ -164,7 +168,7 @@ export const ChatThreadScreen: React.FC<ChatThreadScreenProps> = ({ clientId, on
   const reload = async () => {
     try {
       const res = await fetchThread(clientId);
-      setMessages(res.messages);
+      setMessages((prev) => mergeThreadMessages(prev, res.messages));
       setMyId(res.myId);
       setPending((await getPendingMessages()).filter((p) => p.clientId === clientId));
       await markThreadRead(clientId).catch(() => {});
@@ -179,7 +183,7 @@ export const ChatThreadScreen: React.FC<ChatThreadScreenProps> = ({ clientId, on
     // Cold start: disk snapshot fills what memory doesn't have yet.
     void hydrateThreadSnapshot(clientId).then((snap) => {
       if (!cancelled && snap && snap.messages.length > 0) {
-        setMessages(snap.messages);
+        setMessages((prev) => mergeThreadMessages(prev, snap.messages));
         setMyId(snap.myId);
       }
     });
@@ -187,7 +191,7 @@ export const ChatThreadScreen: React.FC<ChatThreadScreenProps> = ({ clientId, on
     void flushOutbox().then(() => void reload());
     const unsub = subscribeMyMessages((msg) => {
       if (msg.clientId !== clientId) return;
-      setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+      setMessages((prev) => upsertThreadMessage(prev, msg));
       setMyId(msg.coachId);
       void markThreadRead(clientId).catch(() => {});
     });
@@ -220,14 +224,32 @@ export const ChatThreadScreen: React.FC<ChatThreadScreenProps> = ({ clientId, on
     if (!text || sending || !canSend) return;
     setSending(true);
     setDraft('');
+    const tempId = `temp_${Date.now()}`;
+    const sender = coachDb.getCoachId() || myId;
+    const optimisticMessage: ChatMessage = {
+      id: tempId,
+      coachId: sender,
+      clientId,
+      senderId: sender,
+      body: text,
+      createdAt: new Date().toISOString(),
+      readAt: null,
+      kind: 'text',
+      meta: null,
+    };
+    setMyId(sender);
+    setMessages((prev) => upsertThreadMessage(prev, optimisticMessage));
+    scrollToEnd();
     try {
       const result = await sendMessage(clientId, text);
       if (result === 'queued') {
+        setMessages((prev) => prev.filter((message) => message.id !== tempId));
         setPending((await getPendingMessages()).filter((p) => p.clientId === clientId));
       } else {
         await reload();
       }
     } catch {
+      setMessages((prev) => prev.filter((message) => message.id !== tempId));
       setDraft(text);
     } finally {
       setSending(false);
@@ -241,7 +263,12 @@ export const ChatThreadScreen: React.FC<ChatThreadScreenProps> = ({ clientId, on
           KeyboardAvoidingView under-shifted inside absolute-fill overlays. */}
       <View
         testID="coach-thread-body"
-        style={{ flex: 1, paddingBottom: keyboardHeight > 0 ? keyboardHeight + 30 : 0 }}
+        style={{
+          flex: 1,
+          paddingBottom: keyboardHeight > 0
+            ? keyboardHeight + 30
+            : Math.max(insets.bottom, 12),
+        }}
       >
         {/* Header */}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingBottom: SPACING.xs }}>

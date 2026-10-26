@@ -135,6 +135,21 @@ export default function CoachApp() {
     setIsAuthOpen(true);
   };
 
+  const handleAccountDeleted = async () => {
+    const coachId = user?.id;
+    await signOut();
+    await localDb.wipe();
+    await coachDb.wipe();
+    if (coachId) {
+      const { clearChatDataForCoach } = await import('../src/features/chat/chatService');
+      await clearChatDataForCoach(coachId);
+    }
+    setUser(null);
+    setCoachProfile(null);
+    setProfileChecked(false);
+    setIsAuthOpen(true);
+  };
+
   if (isBooting) return null;
 
   // Gate the app behind auth (offline OK if session was persisted)
@@ -190,6 +205,7 @@ export default function CoachApp() {
         <CoachShell
           coachProfile={coachProfile}
           onLogout={handleLogout}
+          onAccountDeleted={handleAccountDeleted}
           onProfileChanged={(p) => { coachDb.setCoachProfile(p); setCoachProfile(p); }}
         />
       </SelectedClientProvider>
@@ -206,8 +222,9 @@ export default function CoachApp() {
 const CoachShell: React.FC<{
   coachProfile: CoachProfile | null;
   onLogout: () => void;
+  onAccountDeleted: () => Promise<void>;
   onProfileChanged: (profile: CoachProfile) => void;
-}> = ({ coachProfile, onLogout, onProfileChanged }) => {
+}> = ({ coachProfile, onLogout, onAccountDeleted, onProfileChanged }) => {
   const { tokens } = useTheme();
   const { setSelectedClientId } = useSelectedClient();
   const [currentTab, setCurrentTab] = useState<CoachTab>('home');
@@ -348,6 +365,7 @@ const CoachShell: React.FC<{
         <View style={[styles.overlay, { backgroundColor: tokens.bg }]}>
           <CoachSettingsScreen
             onBack={() => setIsSettingsOpen(false)}
+            onAccountDeleted={onAccountDeleted}
             onLogout={() => {
               setIsSettingsOpen(false);
               onLogout();

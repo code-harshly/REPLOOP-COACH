@@ -276,17 +276,40 @@ export interface FollowerRow {
   createdAt: string;
 }
 
+const FOLLOWERS_CACHE_TTL_MS = 5 * 60 * 1000;
+const followersCache = new Map<string, { rows: FollowerRow[]; cachedAt: number }>();
+const followersRequests = new Map<string, Promise<FollowerRow[]>>();
+
 /** Who follows me (ids + dates only — follower names stay private). */
-export async function fetchMyFollowers(): Promise<FollowerRow[]> {
+export async function fetchMyFollowers(options: { force?: boolean } = {}): Promise<FollowerRow[]> {
   const ctx = await ensureSupabaseSession();
   if (!ctx) throw new Error('NO_SESSION');
-  const { data, error } = await (ctx.client as any)
-    .from('coach_followers')
-    .select('client_id,created_at')
-    .eq('coach_id', ctx.userId)
-    .order('created_at', { ascending: false });
-  if (error) throw new Error(error.message);
-  return (data || []).map((r: any) => ({ clientId: r.client_id, createdAt: r.created_at }));
+  const cached = followersCache.get(ctx.userId);
+  if (!options.force && cached && Date.now() - cached.cachedAt < FOLLOWERS_CACHE_TTL_MS) {
+    return cached.rows;
+  }
+  const inFlight = followersRequests.get(ctx.userId);
+  if (inFlight) return inFlight;
+
+  const request = (async () => {
+    const { data, error } = await (ctx.client as any)
+      .from('coach_followers')
+      .select('client_id,created_at')
+      .eq('coach_id', ctx.userId)
+      .order('created_at', { ascending: false });
+    if (error) throw new Error(error.message);
+    const rows = (data || []).map((r: any) => ({ clientId: r.client_id, createdAt: r.created_at }));
+    followersCache.set(ctx.userId, { rows, cachedAt: Date.now() });
+    return rows;
+  })();
+  followersRequests.set(ctx.userId, request);
+  try {
+    return await request;
+  } finally {
+    if (followersRequests.get(ctx.userId) === request) {
+      followersRequests.delete(ctx.userId);
+    }
+  }
 }
 
 /** Reviews left on me (newest first). */

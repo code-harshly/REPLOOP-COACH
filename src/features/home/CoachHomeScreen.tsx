@@ -95,16 +95,20 @@ export const CoachHomeScreen: React.FC<CoachHomeScreenProps> = ({
   const refresh = async (quiet = false) => {
     if (!quiet) setRefreshing(true);
     try {
-      const links = await fetchLinks();
+      const [links, unread, followerRows, fresh] = await Promise.all([
+        fetchLinks(),
+        fetchUnreadMap(),
+        fetchMyFollowers({ force: !quiet }).catch(() => []),
+        getCoachProfile().catch(() => null),
+      ]);
       coachDb.setLinks(links);
       const liveIds = links.filter((l) => isLinkLive(l)).map((l) => l.clientId);
       const profiles = await fetchClientProfiles(liveIds);
       profiles.forEach((p) => coachDb.setClientProfile(p.id, p));
-      setUnreadMap(await fetchUnreadMap());
-      setFollowers(await fetchMyFollowers().catch(() => []));
+      setUnreadMap(unread);
+      setFollowers(followerRows);
       // Self-sufficient header: app-level profile may be missing offline on
       // first boot — refresh it here, keep the last good one on failure.
-      const fresh = await getCoachProfile().catch(() => null);
       if (fresh) setProfile(fresh);
       if (!quiet) await coachSync.syncNow();
     } catch {

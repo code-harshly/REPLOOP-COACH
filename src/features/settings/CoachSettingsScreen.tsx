@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { View, Text, ScrollView, Pressable, Linking, Alert } from 'react-native';
 import { useTheme } from '../../theme/tokens';
 import type { ThemeMode } from '../../types';
@@ -12,19 +12,56 @@ import {
 } from '../../components/ui/BasicComponents';
 import { SPACING } from '../../theme/spacing';
 import { ChevronLeft, LogOut } from 'lucide-react-native';
+import { ReportProblemCard } from './ReportProblemCard';
 
 interface CoachSettingsScreenProps {
   onBack: () => void;
   onLogout: () => void;
+  onAccountDeleted: () => Promise<void>;
   onOpenProfile: () => void;
 }
 
 export const CoachSettingsScreen: React.FC<CoachSettingsScreenProps> = ({
   onBack,
   onLogout,
+  onAccountDeleted,
   onOpenProfile,
 }) => {
   const { mode, setMode, tokens } = useTheme();
+  const [deleting, setDeleting] = useState(false);
+
+  const confirmDeleteAccount = () => {
+    Alert.alert(
+      'Delete account permanently?',
+      'This permanently deletes your coach account, profile, client connections, messages, and cloud data. This cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete account',
+          style: 'destructive',
+          onPress: () => void (async () => {
+            setDeleting(true);
+            try {
+              const { deleteCloudAccount } = await import('../../sync/supabaseBackend');
+              const result = await deleteCloudAccount();
+              if (!result.ok) {
+                Alert.alert('Account not deleted', result.message);
+                return;
+              }
+              await onAccountDeleted();
+            } catch (error) {
+              Alert.alert(
+                'Account deletion incomplete',
+                error instanceof Error ? error.message : 'Please retry account deletion.'
+              );
+            } finally {
+              setDeleting(false);
+            }
+          })(),
+        },
+      ]
+    );
+  };
 
   return (
     <Screen style={{ paddingTop: 4 }}>
@@ -85,6 +122,8 @@ export const CoachSettingsScreen: React.FC<CoachSettingsScreenProps> = ({
           <ListRow title="Coach Profile" onPress={onOpenProfile} borderBottom={false} />
         </Card>
 
+        <ReportProblemCard appName="REPLOOP Coach" />
+
         <Card style={{ gap: SPACING.xs }}>
           <SectionHeader title="Exercise library" subtitle="Data and illustrations by RepDB" />
           <Pressable
@@ -108,6 +147,11 @@ export const CoachSettingsScreen: React.FC<CoachSettingsScreenProps> = ({
           <Button variant="secondary" fullWidth onPress={onLogout}>
             <LogOut size={16} color={tokens.textPrimary} />
             <Text style={{ marginLeft: 8, fontWeight: '700', color: tokens.textPrimary }}>Sign Out</Text>
+          </Button>
+          <Button variant="secondary" fullWidth onPress={confirmDeleteAccount} disabled={deleting}>
+            <Text style={{ fontWeight: '700', color: tokens.destructive }}>
+              {deleting ? 'Deleting account…' : 'Delete Account'}
+            </Text>
           </Button>
         </Card>
       </ScrollView>

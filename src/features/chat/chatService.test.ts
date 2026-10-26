@@ -13,6 +13,8 @@ import {
   hydrateThreadsSnapshot,
   clearChatSnapshots,
   COACH_UPDATE_COALESCE_MS,
+  mergeThreadMessages,
+  upsertThreadMessage,
 } from './chatService';
 import { coachDb } from '../../db/coachDb';
 import { safeStorage } from '../../storage/storageAdapter';
@@ -110,6 +112,57 @@ describe('chat snapshots', () => {
     await coachDb.init('coach_2');
     expect(readThreadsSnapshot()).toBeNull();
     expect(readThreadSnapshot('client_1')).toBeNull();
+  });
+});
+
+describe('thread message reconciliation', () => {
+  it('replaces the optimistic bubble when realtime supplies its saved row', () => {
+    const pending = msg({
+      id: 'temp_1',
+      senderId: 'coach_1',
+      body: 'hello',
+      createdAt: '2026-09-27T10:00:00.000Z',
+    });
+    const saved = msg({
+      id: 'server_1',
+      senderId: 'coach_1',
+      body: 'hello',
+      createdAt: '2026-09-27T10:00:01.000Z',
+    });
+    expect(upsertThreadMessage([pending], saved)).toEqual([saved]);
+  });
+
+  it('keeps an in-flight optimistic message through a stale refresh and reconciles later', () => {
+    const pending = msg({
+      id: 'temp_1',
+      senderId: 'coach_1',
+      body: 'hello',
+      createdAt: '2026-09-27T10:00:00.000Z',
+    });
+    const fetched = msg({
+      id: 'server_1',
+      senderId: 'coach_1',
+      body: 'hello',
+      createdAt: '2026-09-27T10:00:01.000Z',
+    });
+    expect(mergeThreadMessages([pending], [])).toEqual([pending]);
+    expect(mergeThreadMessages([pending], [fetched])).toEqual([fetched]);
+  });
+
+  it('does not collapse a different message with the same sender', () => {
+    const pending = msg({
+      id: 'temp_1',
+      senderId: 'coach_1',
+      body: 'hello',
+      createdAt: '2026-09-27T10:00:00.000Z',
+    });
+    const other = msg({
+      id: 'server_1',
+      senderId: 'coach_1',
+      body: 'hello again',
+      createdAt: '2026-09-27T10:00:01.000Z',
+    });
+    expect(upsertThreadMessage([pending], other)).toHaveLength(2);
   });
 });
 

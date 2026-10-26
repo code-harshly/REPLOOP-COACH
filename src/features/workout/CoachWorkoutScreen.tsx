@@ -5,6 +5,7 @@ import {
   StyleSheet,
   ScrollView,
   RefreshControl,
+  Animated,
 } from 'react-native';
 import { Image } from 'expo-image';
 import { useTheme } from '../../theme/tokens';
@@ -35,6 +36,33 @@ import { notifyClientOfUpdate, buildTemplateSnapshot } from '../chat/chatService
 import { TemplateBuilderScreen } from './TemplateBuilderScreen';
 import { ExerciseThumbnail } from './ExerciseThumbnail';
 import { isOnline } from '../../lib/network';
+
+const AssignmentCheck: React.FC<{ visible: boolean }> = ({ visible }) => {
+  const scale = React.useRef(new Animated.Value(1)).current;
+  const wasVisible = React.useRef(visible);
+
+  useEffect(() => {
+    if (visible && !wasVisible.current) {
+      scale.setValue(0.65);
+      Animated.spring(scale, {
+        toValue: 1,
+        useNativeDriver: true,
+        speed: 24,
+        bounciness: 12,
+      }).start();
+    } else if (!visible) {
+      scale.setValue(1);
+    }
+    wasVisible.current = visible;
+  }, [visible, scale]);
+
+  if (!visible) return <Play size={14} color="#000000" />;
+  return (
+    <Animated.View style={{ transform: [{ scale }] }}>
+      <Check size={14} color="#000000" />
+    </Animated.View>
+  );
+};
 
 export const CoachWorkoutScreen: React.FC<{
   onTemplateBuilderVisibilityChange?: (visible: boolean) => void;
@@ -342,11 +370,7 @@ export const CoachWorkoutScreen: React.FC<{
                       variant="success"
                       disabled={busy || done}
                       onPress={() => openAssignPicker(tmpl.id)}
-                      icon={
-                        done
-                          ? <Check size={14} color="#000000" />
-                          : <Play size={14} color="#000000" />
-                      }
+                      icon={<AssignmentCheck visible={done} />}
                     >
                       {busy ? 'Assigning…' : done ? 'Assigned ✓' : 'Assign'}
                     </Button>

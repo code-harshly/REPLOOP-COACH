@@ -24,6 +24,44 @@ function toMessage(row: any): ChatMessage {
   };
 }
 
+function matchesOptimisticMessage(optimistic: ChatMessage, saved: ChatMessage): boolean {
+  if (!optimistic.id.startsWith('temp_')) return false;
+  if (optimistic.senderId !== saved.senderId || optimistic.body !== saved.body || optimistic.kind !== saved.kind) {
+    return false;
+  }
+  const optimisticAt = Date.parse(optimistic.createdAt);
+  const savedAt = Date.parse(saved.createdAt);
+  return Number.isFinite(optimisticAt) && Number.isFinite(savedAt) &&
+    Math.abs(optimisticAt - savedAt) <= 2 * 60 * 1000;
+}
+
+/** Replace an optimistic message with its server row, or append a new message. */
+export function upsertThreadMessage(messages: ChatMessage[], incoming: ChatMessage): ChatMessage[] {
+  const existingIndex = messages.findIndex((message) => message.id === incoming.id);
+  if (existingIndex >= 0) {
+    return messages.map((message, index) => index === existingIndex ? incoming : message);
+  }
+  const optimisticIndex = messages.findIndex((message) => matchesOptimisticMessage(message, incoming));
+  if (optimisticIndex >= 0) {
+    return messages.map((message, index) => index === optimisticIndex ? incoming : message);
+  }
+  return [...messages, incoming];
+}
+
+/** Keep in-flight optimistic sends while applying an authoritative server refresh. */
+export function mergeThreadMessages(
+  current: ChatMessage[],
+  fetched: ChatMessage[]
+): ChatMessage[] {
+  let merged = fetched;
+  for (const message of current) {
+    if (!message.id.startsWith('temp_')) continue;
+    if (merged.some((saved) => matchesOptimisticMessage(message, saved))) continue;
+    merged = upsertThreadMessage(merged, message);
+  }
+  return merged;
+}
+
 /**
  * Pure grouping: latest message + unread count per client.
  * Unread = from the client (not me) and never marked read.
@@ -201,6 +239,19 @@ export async function hydrateThreadsSnapshot(): Promise<ThreadsSnapshot | null> 
 export function clearChatSnapshots(): void {
   threadSnapshots.clear();
   threadsSnapshot = null;
+}
+
+export async function clearChatDataForCoach(coachId: string): Promise<void> {
+  clearChatSnapshots();
+  const threadPrefix = `reploop_coach_chat:${coachId}:`;
+  const threadsKey = threadsSnapshotKey(coachId);
+  const outboxKey = outboxKeyFor(coachId);
+  const keys = await safeStorage.getAllKeys();
+  await Promise.all(
+    keys
+      .filter((key) => key.startsWith(threadPrefix) || key === threadsKey || key === outboxKey)
+      .map((key) => safeStorage.removeItem(key))
+  );
 }
 
 /** Mark everything the client sent as read. */
