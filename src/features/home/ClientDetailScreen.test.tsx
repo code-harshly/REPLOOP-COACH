@@ -3,9 +3,11 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ThemeProvider } from '../../theme/tokens';
 import { ClientDetailScreen } from './ClientDetailScreen';
 import { GlassToggle } from '../../components/ui/GlassToggle';
+import { Button } from '../../components/ui/BasicComponents';
 import { coachDb } from '../../db/coachDb';
 import { coachSync } from '../../sync/coachSync';
-import type { FoodLog, Recipe, WorkoutSession, WorkoutTemplate } from '../../types';
+import { fetchLinks } from '../../features/coach/coachService';
+import type { CoachClientLink, FoodLog, Recipe, WorkoutSession, WorkoutTemplate } from '../../types';
 
 // Network + live sync stay out of unit tests: the screen only needs the
 // initial pull to resolve and a triggerable sync afterwards.
@@ -15,6 +17,9 @@ jest.mock('../../sync/coachSync', () => ({
     syncNow: jest.fn(() => Promise.resolve({ success: true, syncedCount: 0 })),
     triggerSync: jest.fn(() => Promise.resolve({ success: true, syncedCount: 0 })),
   },
+}));
+jest.mock('../../features/coach/coachService', () => ({
+  fetchLinks: jest.fn(),
 }));
 
 const METRICS = {
@@ -34,6 +39,21 @@ function template(over: Partial<WorkoutTemplate> = {}): WorkoutTemplate {
     createdAt: now,
     updatedAt: now,
     ...over,
+  };
+}
+
+function clientLink(aiDataProcessing: boolean): CoachClientLink {
+  return {
+    coachId: 'coach_1',
+    clientId: 'c1',
+    status: 'active',
+    invitedBy: 'client',
+    sharingScope: ['workouts', 'nutrition', 'body'],
+    aiDataProcessing,
+    activatedAt: now,
+    expiresAt: '2999-01-01T00:00:00.000Z',
+    createdAt: now,
+    updatedAt: now,
   };
 }
 
@@ -87,13 +107,13 @@ function foodLog(id: string, date: string): FoodLog {
   };
 }
 
-function mountScreen(): ReturnType<typeof create> {
+function mountScreen(onOpenAi: (clientId: string) => void = () => {}): ReturnType<typeof create> {
   let tree: ReturnType<typeof create> | undefined;
   act(() => {
     tree = create(
       <SafeAreaProvider initialMetrics={METRICS}>
         <ThemeProvider>
-          <ClientDetailScreen clientId="c1" onBack={() => {}} onOpenChat={() => {}} />
+          <ClientDetailScreen clientId="c1" onBack={() => {}} onOpenChat={() => {}} onOpenAi={onOpenAi} />
         </ThemeProvider>
       </SafeAreaProvider>
     );
@@ -134,7 +154,25 @@ function switchToDiet(tree: ReturnType<typeof create>) {
 beforeEach(async () => {
   await coachDb.wipe();
   await coachDb.init('coach_1');
+  jest.mocked(fetchLinks).mockImplementation(() => Promise.resolve(coachDb.getLinks()));
   jest.clearAllMocks();
+});
+
+it('only offers client AI when the linked client has consented', () => {
+  coachDb.setLinks([clientLink(false)]);
+  const disabledTree = mountScreen();
+  expect(textOf(disabledTree)).toContain('The client must enable Coach AI');
+  expect(textOf(disabledTree)).not.toContain('Ask AI about Athlete');
+  act(() => disabledTree.unmount());
+
+  coachDb.setLinks([clientLink(true)]);
+  const onOpenAi = jest.fn();
+  const enabledTree = mountScreen(onOpenAi);
+  expect(textOf(enabledTree)).toMatch(/Ask AI about\s+Athlete/);
+  const buttons = enabledTree.root.findAllByType(Button);
+  act(() => buttons[buttons.length - 1].props.onPress());
+  expect(onOpenAi).toHaveBeenCalledWith('c1');
+  act(() => enabledTree.unmount());
 });
 
 describe('ClientDetailScreen assigned toggle', () => {

@@ -20,6 +20,7 @@ const idle: OverlayBackState = {
 
 const coachIdle: CoachOverlayBackState = {
   showExitConfirm: false,
+  aiClientId: null,
   threadClientId: null,
   detailClientId: null,
   isMealBuilderOpen: false,
@@ -76,6 +77,7 @@ describe('resolveCoachBackTarget', () => {
   });
 
   it.each([
+    ['aiClientId', 'aiChat', 'c1'],
     ['threadClientId', 'thread', 'c1'],
     ['detailClientId', 'detail', 'c1'],
     ['isMealBuilderOpen', 'mealBuilder', true],
@@ -86,6 +88,9 @@ describe('resolveCoachBackTarget', () => {
   });
 
   it('closes the topmost overlay first when stacked', () => {
+    expect(
+      resolveCoachBackTarget({ ...coachIdle, detailClientId: 'c1', aiClientId: 'c2' })
+    ).toBe('aiChat');
     expect(
       resolveCoachBackTarget({ ...coachIdle, detailClientId: 'c1', threadClientId: 'c2' })
     ).toBe('thread');

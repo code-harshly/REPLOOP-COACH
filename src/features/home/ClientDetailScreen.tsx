@@ -17,11 +17,13 @@ import { coachDb } from '../../db/coachDb';
 import { generateId } from '../../db/localDb';
 import { coachSync, type CoachSyncStatus } from '../../sync/coachSync';
 import { notifyClientOfUpdate, buildMacroSnapshot } from '../chat/chatService';
+import { fetchLinks } from '../coach/coachService';
 import { fillWeightSeries } from '../../lib/weight';
 import { EXERCISE_LIBRARY } from '../../data/exercises';
 import { ExerciseThumbnail } from '../workout/ExerciseThumbnail';
-import { ChevronLeft, ChevronDown, ChevronRight, MessageCircle, Trash2 } from 'lucide-react-native';
+import { ChevronLeft, ChevronDown, ChevronRight, MessageCircle, Sparkles, Trash2 } from 'lucide-react-native';
 import { toLocalDateKey, shiftDateKey } from '../../lib/dates';
+import { isLinkLive } from '../../types';
 
 const initialsOf = (name?: string) => {
   const first = name?.trim().split(' ')[0] || '';
@@ -33,12 +35,14 @@ interface ClientDetailScreenProps {
   clientId: string;
   onBack: () => void;
   onOpenChat: (clientId: string) => void;
+  onOpenAi: (clientId: string) => void;
 }
 
 export const ClientDetailScreen: React.FC<ClientDetailScreenProps> = ({
   clientId,
   onBack,
   onOpenChat,
+  onOpenAi,
 }) => {
   const { tokens } = useTheme();
   const [tick, setTick] = useState(0);
@@ -72,11 +76,20 @@ export const ClientDetailScreen: React.FC<ClientDetailScreenProps> = ({
     return () => { unsubDb(); unsubSync(); };
   }, []);
 
-  // Pull latest on open so new logs appear without a manual refresh first.
-  // (Rows skipped while RLS hid them still need pull-to-refresh, which
-  // rewinds the cursor — see handleRefresh.)
+  // Refresh both data and sharing/AI-consent state on open.
   useEffect(() => {
-    void coachSync.syncNow().catch(() => {});
+    let cancelled = false;
+    void fetchLinks()
+      .then((links) => {
+        if (!cancelled) coachDb.setLinks(links);
+      })
+      .catch(() => {
+        if (!cancelled) setSyncError('Could not refresh client access settings. Pull to refresh and retry.');
+      });
+    void coachSync.syncNow().catch(() => {
+      if (!cancelled) setSyncError('Could not sync this client. Pull to refresh and retry.');
+    });
+    return () => { cancelled = true; };
   }, [clientId]);
 
   // Reset the macro-ring day whenever a different client is opened, and
@@ -92,7 +105,8 @@ export const ClientDetailScreen: React.FC<ClientDetailScreenProps> = ({
     setSyncError(null);
     try {
       coachDb.resetCursor(clientId);
-      const res = await coachSync.syncNow();
+      const [res, links] = await Promise.all([coachSync.syncNow(), fetchLinks()]);
+      coachDb.setLinks(links);
       if (!res.success) setSyncError('Sync failed. Check connection and retry.');
     } catch {
       setSyncError('Sync failed. Check connection and retry.');
@@ -280,6 +294,8 @@ export const ClientDetailScreen: React.FC<ClientDetailScreenProps> = ({
     { key: 'fat', label: 'Fat', value: Math.round(dayTotals.fat), target: tFat, color: '#F59E0B' },
   ];
   const myCoachId = coachDb.getCoachId();
+  const clientLink = coachDb.getLinks().find((link) => link.clientId === clientId);
+  const canUseAi = !!clientLink && isLinkLive(clientLink) && clientLink.aiDataProcessing;
 
   // ── Assigned Workout / Diet ────────────────────────────────
   // Rows this coach stamped (assignedBy === own id); the client's own
@@ -760,6 +776,22 @@ export const ClientDetailScreen: React.FC<ClientDetailScreenProps> = ({
         <Button fullWidth size="lg" variant="success" onPress={() => onOpenChat(clientId)}>
           Message {name.split(' ')[0] || 'Client'}
         </Button>
+        <Card style={{ gap: SPACING.elementGap }}>
+          <SectionHeader
+            title="AI Coach"
+            subtitle="Ask about this client's shared training and progress data"
+          />
+          {canUseAi ? (
+            <Button fullWidth size="lg" onPress={() => onOpenAi(clientId)}>
+              <Sparkles size={17} color={tokens.onAccent} />
+              {'  '}Ask AI about {name.split(' ')[0] || 'this client'}
+            </Button>
+          ) : (
+            <Text style={{ fontSize: 13, lineHeight: 19, color: tokens.textSecondary }}>
+              The client must enable Coach AI in their My Coach sharing settings before their records can be sent to Gemini.
+            </Text>
+          )}
+        </Card>
       </ScrollView>
 
       {/* Targets editor */}
