@@ -11,7 +11,6 @@ import { CoachWorkoutScreen } from '../src/features/workout/CoachWorkoutScreen';
 import { CoachDietScreen } from '../src/features/diet/CoachDietScreen';
 import { ChatListScreen } from '../src/features/chat/ChatListScreen';
 import { ChatThreadScreen } from '../src/features/chat/ChatThreadScreen';
-import { CoachAiChatScreen } from '../src/features/ai/CoachAiChatScreen';
 import { RecipeBuilderScreen } from '../src/features/diet/RecipeBuilderScreen';
 import { fetchUnreadMap, subscribeMyMessages } from '../src/features/chat/chatService';
 import { AuthModal } from '../src/features/auth/AuthModal';
@@ -231,7 +230,6 @@ const CoachShell: React.FC<{
   const [currentTab, setCurrentTab] = useState<CoachTab>('home');
   const [detailClientId, setDetailClientId] = useState<string | null>(null);
   const [threadClientId, setThreadClientId] = useState<string | null>(null);
-  const [aiClientId, setAiClientId] = useState<string | null>(null);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isMealBuilderOpen, setIsMealBuilderOpen] = useState(false);
@@ -287,7 +285,6 @@ const CoachShell: React.FC<{
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       switch (resolveCoachBackTarget({
         showExitConfirm,
-        aiClientId,
         threadClientId,
         detailClientId,
         isMealBuilderOpen,
@@ -296,7 +293,6 @@ const CoachShell: React.FC<{
         currentTab,
       })) {
         case 'dismissExit': setShowExitConfirm(false); return true;
-        case 'aiChat': setAiClientId(null); return true;
         case 'thread':
           setThreadClientId(null);
           refreshUnread();
@@ -313,7 +309,7 @@ const CoachShell: React.FC<{
     // refreshUnread is a stable-enough shell helper; re-subscribing on every
     // render would churn the native listener for no benefit.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showExitConfirm, aiClientId, threadClientId, detailClientId, isMealBuilderOpen, isSettingsOpen, isProfileOpen, currentTab]);
+  }, [showExitConfirm, threadClientId, detailClientId, isMealBuilderOpen, isSettingsOpen, isProfileOpen, currentTab]);
 
   return (
     <View style={styles.container}>
@@ -345,7 +341,6 @@ const CoachShell: React.FC<{
         badges={{ chat: totalUnread }}
         visible={
           !detailClientId &&
-          !aiClientId &&
           !threadClientId &&
           !isProfileOpen &&
           !isSettingsOpen &&
@@ -390,10 +385,6 @@ const CoachShell: React.FC<{
             clientId={detailClientId}
             onBack={() => setDetailClientId(null)}
             onOpenChat={handleOpenChat}
-            onOpenAi={(id) => {
-              setSelectedClientId(id);
-              setAiClientId(id);
-            }}
           />
         </View>
       )}
@@ -417,16 +408,6 @@ const CoachShell: React.FC<{
               setThreadClientId(null);
               refreshUnread();
             }}
-          />
-        </View>
-      )}
-
-      {aiClientId && (
-        <View style={[styles.overlay, { backgroundColor: tokens.bg, zIndex: 30 }]}>
-          <CoachAiChatScreen
-            clientId={aiClientId}
-            clientName={coachDb.getClientProfile(aiClientId)?.name?.trim() || 'Client'}
-            onBack={() => setAiClientId(null)}
           />
         </View>
       )}

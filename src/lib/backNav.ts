@@ -55,7 +55,6 @@ export function resolveHardwareBackTarget(s: OverlayBackState): HardwareBackTarg
 
 export type CoachBackTarget =
   | 'dismissExit'
-  | 'aiChat'
   | 'thread'
   | 'detail'
   | 'mealBuilder'
@@ -66,7 +65,6 @@ export type CoachBackTarget =
 
 export interface CoachOverlayBackState {
   showExitConfirm: boolean;
-  aiClientId: string | null;
   threadClientId: string | null;
   detailClientId: string | null;
   isMealBuilderOpen: boolean;
@@ -77,7 +75,6 @@ export interface CoachOverlayBackState {
 
 export function resolveCoachBackTarget(s: CoachOverlayBackState): CoachBackTarget {
   if (s.showExitConfirm) return 'dismissExit';
-  if (s.aiClientId) return 'aiChat';
   if (s.threadClientId) return 'thread';
   if (s.detailClientId) return 'detail';
   if (s.isMealBuilderOpen) return 'mealBuilder';

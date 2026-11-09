@@ -65,7 +65,6 @@ function link(clientId: string): CoachClientLink {
     status: 'active',
     invitedBy: 'client',
     sharingScope: ['workouts', 'nutrition', 'body'],
-    aiDataProcessing: false,
     activatedAt: '2026-09-01T00:00:00.000Z',
     expiresAt: '2999-01-01T00:00:00.000Z',
     createdAt: '2026-09-01T00:00:00.000Z',

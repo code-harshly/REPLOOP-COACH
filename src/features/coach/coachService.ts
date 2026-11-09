@@ -47,7 +47,7 @@ export async function getCoachProfile(): Promise<CoachProfile | null> {
  * Preflight: verify the coach backend migration has been applied.
  * Returns null when healthy, otherwise a human-readable diagnosis.
  * Auth working + this failing almost always means the coach migrations
- * (coach_schema.sql through coach_schema_v8.sql) were never run in the
+ * (coach_schema.sql through coach_schema_v7.sql) were never run in the
  * Supabase SQL Editor.
  */
 export async function checkCoachBackend(): Promise<string | null> {
@@ -59,7 +59,7 @@ export async function checkCoachBackend(): Promise<string | null> {
   if (!error) return null;
   const msg = String(error.message || error);
   if (/relation .* does not exist|Could not find the table|schema cache/i.test(msg)) {
-    return 'Coach backend tables are missing. Run COACH/supabase/coach_schema.sql through coach_schema_v8.sql in order in your Supabase project SQL Editor (after the client schema), then run CLIENTS/supabase/profile_pictures.sql, then retry.';
+    return 'Coach backend tables are missing. Run COACH/supabase/coach_schema.sql through coach_schema_v7.sql in order in your Supabase project SQL Editor (after the client schema), then run CLIENTS/supabase/profile_pictures.sql, then retry.';
   }
   if (/row-level security|permission denied|not authorized|JWT/i.test(msg)) {
     return 'Cloud blocked the request (RLS/policy). Re-run COACH/supabase/coach_schema.sql so the coach policies are applied, then retry.';
@@ -124,7 +124,6 @@ function toLink(row: any): CoachClientLink {
     status: row.status,
     invitedBy: row.invited_by,
     sharingScope: Array.isArray(row.sharing_scope) ? row.sharing_scope : [],
-    aiDataProcessing: row.ai_data_processing_consent_at != null,
     requestMessage: row.request_message ?? null,
     requestName: row.request_name ?? null,
     requestContact: row.request_contact ?? null,

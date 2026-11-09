@@ -79,7 +79,7 @@ describe('coachDb merge rules (mirror client LWW + deletes-win)', () => {
   it('revoked clients lose cache + outbox via setLinks', () => {
     coachDb.upsertTemplate('client_1', template());
     coachDb.setLinks([
-      { coachId: 'coach_1', clientId: 'client_1', status: 'revoked', invitedBy: 'client', sharingScope: [], aiDataProcessing: false, createdAt: '', updatedAt: '' },
+      { coachId: 'coach_1', clientId: 'client_1', status: 'revoked', invitedBy: 'client', sharingScope: [], createdAt: '', updatedAt: '' },
     ]);
     expect(coachDb.getTemplates('client_1')).toHaveLength(0);
     expect(coachDb.getOutbox()).toHaveLength(0);
@@ -155,7 +155,7 @@ describe('coach library (owned by coach, shareable to clients)', () => {
     coachDb.upsertLibraryTemplate(template({ id: 'lib_1' }));
     coachDb.upsertTemplate('client_1', template({ id: 'tmpl_x' }));
     coachDb.setLinks([
-      { coachId: 'coach_1', clientId: 'client_1', status: 'revoked', invitedBy: 'client', sharingScope: [], aiDataProcessing: false, createdAt: '', updatedAt: '' },
+      { coachId: 'coach_1', clientId: 'client_1', status: 'revoked', invitedBy: 'client', sharingScope: [], createdAt: '', updatedAt: '' },
     ]);
     expect(coachDb.getLibraryTemplates()).toHaveLength(1);
     expect(coachDb.getTemplates('client_1')).toHaveLength(0);
